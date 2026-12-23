@@ -1,0 +1,103 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Server",
+      "detail": "API on http://localhost:5080, restarts on changes",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "watch",
+        "run",
+        "--project",
+        "src/JuryVote.Api",
+        "--launch-profile",
+        "http"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "DOTNET_WATCH_RESTART_ON_RUDE_EDIT": "1"
+        }
+      },
+      "isBackground": true,
+      "presentation": {
+        "panel": "dedicated"
+      },
+      "problemMatcher": {
+        "base": "$msCompile",
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "dotnet watch",
+          "endsPattern": "Application started|Now listening on"
+        }
+      }
+    },
+    {
+      "label": "Client",
+      "detail": "Vite dev server on http://localhost:5173 (proxies /api and /auth to the server)",
+      "type": "shell",
+      "command": "npm install --no-audit --no-fund && npm run dev",
+      "options": {
+        "cwd": "${workspaceFolder}/frontend"
+      },
+      "isBackground": true,
+      "presentation": {
+        "panel": "dedicated"
+      },
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": {
+          "regexp": "^__never_matches__$"
+        },
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "npm|VITE",
+          "endsPattern": "Local:"
+        }
+      }
+    },
+    {
+      "label": "Dev",
+      "detail": "Start Keycloak, the server and the client; open http://localhost:5173",
+      "dependsOn": [
+        "Keycloak: up",
+        "Server",
+        "Client"
+      ],
+      "dependsOrder": "parallel",
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Keycloak: up",
+      "detail": "Start the development Keycloak on http://localhost:8080 (needed for the admin login)",
+      "type": "process",
+      "command": "docker",
+      "args": [
+        "compose",
+        "-f",
+        "dev/docker-compose.yml",
+        "up",
+        "-d"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Seed demo data",
+      "detail": "Add/replace demo contests in data/juryvote.db (dev/seed-demo.sql); other contests stay",
+      "type": "shell",
+      "command": "sqlite3 data/juryvote.db < dev/seed-demo.sql",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

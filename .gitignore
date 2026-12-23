@@ -1,0 +1,13 @@
+bin/
+obj/
+node_modules/
+# Development database (see appsettings.Development.json)
+data/
+*.db
+*.db-shm
+*.db-wal
+# Built frontend (npm run build)
+src/JuryVote.Api/wwwroot/
+.idea/
+.vs/
+*.user

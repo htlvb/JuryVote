@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Auth.fs" />
+    <Compile Include="Dtos.fs" />
+    <Compile Include="Controllers/ApiController.fs" />
+    <Compile Include="Controllers/AuthController.fs" />
+    <Compile Include="Controllers/JuryController.fs" />
+    <Compile Include="Controllers/AdminController.fs" />
+    <Compile Include="Controllers/AdminContestsController.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.*" />
+    <!-- Transitive via Microsoft.IdentityModel.*; pinned to a patched version (GHSA-jhxf-6qff-p2jg). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JuryVote.Core\JuryVote.Core.fsproj" />
+    <ProjectReference Include="..\JuryVote.Data\JuryVote.Data.fsproj" />
+  </ItemGroup>
+
+</Project>

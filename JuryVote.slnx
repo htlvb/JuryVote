@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/JuryVote.Api/JuryVote.Api.fsproj" />
+    <Project Path="src/JuryVote.Core/JuryVote.Core.fsproj" />
+    <Project Path="src/JuryVote.Data/JuryVote.Data.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/JuryVote.Tests/JuryVote.Tests.fsproj" />
+  </Folder>
+</Solution>

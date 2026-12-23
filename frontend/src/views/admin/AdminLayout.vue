@@ -1,0 +1,96 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { api, ApiError, errorMessage } from '../../api'
+
+const name = ref<string | null>(null)
+const error = ref('')
+const forbidden = ref(false)
+
+onMounted(async () => {
+  try {
+    name.value = (await api.get<{ name: string }>('/api/admin/me')).name
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 403) forbidden.value = true
+    else error.value = errorMessage(e)
+  }
+})
+</script>
+
+<template>
+  <div class="admin">
+    <header class="topbar">
+      <RouterLink to="/admin" class="brand">JuryVote <span class="muted">Admin</span></RouterLink>
+      <nav>
+        <RouterLink to="/admin">Contests</RouterLink>
+        <RouterLink to="/admin/pair">Scan juror</RouterLink>
+      </nav>
+      <span v-if="name" class="user">
+        <span class="muted">{{ name }}</span>
+        <a href="/auth/logout">Sign out</a>
+      </span>
+    </header>
+
+    <main class="content">
+      <div v-if="forbidden" class="card">
+        <h1>No access</h1>
+        <p>Your account doesn't have the <code>juryvote-admin</code> role.</p>
+        <a href="/auth/logout">Sign out</a>
+      </div>
+      <p v-else-if="error" class="error">{{ error }}</p>
+      <RouterView v-else-if="name" />
+      <p v-else class="muted">Loading…</p>
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  padding: 0.7rem 1.25rem;
+  background: var(--header);
+  color: var(--header-text);
+}
+.topbar a {
+  color: inherit;
+  text-decoration: none;
+}
+.brand {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+.brand .muted {
+  color: inherit;
+  opacity: 0.65;
+  font-weight: 400;
+}
+nav {
+  display: flex;
+  gap: 1rem;
+}
+nav a {
+  opacity: 0.8;
+}
+nav a.router-link-exact-active {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.user {
+  margin-left: auto;
+  display: flex;
+  gap: 0.75rem;
+  font-size: 0.9rem;
+}
+.user .muted {
+  color: inherit;
+  opacity: 0.7;
+}
+.content {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.25rem;
+}
+</style>

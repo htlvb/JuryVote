@@ -1,0 +1,67 @@
+namespace JuryVote.Core
+
+open System
+open FsToolkit.ErrorHandling
+
+type Ballot =
+    { Juror: Juror
+      Contest: Contest
+      Teams: Team list
+      Criteria: Criterion list
+      Votes: Vote list }
+
+/// Juror use cases.
+type VotingService(jurors: IJurorStore, contests: IContestStore, votes: IVoteStore, clock: TimeProvider) =
+
+    let load jurorId =
+        taskResult {
+            let! juror = jurors.Get jurorId
+            let! juror = juror |> Result.requireSome (NotFound "Jury member not found.")
+            let! details = contests.Get juror.ContestId
+            let! details = details |> Result.requireSome (NotFound "Contest not found.")
+            do! details.Contest.IsOpen |> Result.requireTrue (Conflict "The contest has ended.")
+            return juror, details
+        }
+
+    member _.Ballot(jurorId: int64) =
+        taskResult {
+            let! juror, details = load jurorId
+            let! own = votes.ForJuror jurorId
+
+            return
+                { Juror = juror
+                  Contest = details.Contest
+                  Teams = details.Teams
+                  Criteria = details.Criteria
+                  Votes = own }
+        }
+
+    member _.Vote(jurorId: int64, teamId: int64, criterionId: int64, score: int) =
+        taskResult {
+            let! _, details = load jurorId
+
+            do!
+                details.Teams
+                |> List.exists (fun t -> t.Id = teamId)
+                |> Result.requireTrue (Invalid "Unknown team.")
+
+            let! criterion =
+                details.Criteria
+                |> List.tryFind (fun c -> c.Id = criterionId)
+                |> Result.requireSome (Invalid "Unknown criterion.")
+
+            do!
+                (score >= criterion.MinScore && score <= criterion.MaxScore)
+                |> Result.requireTrue (
+                    Invalid $"Score must be between {criterion.MinScore} and {criterion.MaxScore}."
+                )
+
+            do!
+                votes.Save(
+                    { JurorId = jurorId
+                      TeamId = teamId
+                      CriterionId = criterionId
+                      Score = score },
+                    clock.GetUtcNow()
+                )
+        }

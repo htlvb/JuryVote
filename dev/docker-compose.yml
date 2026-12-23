@@ -1,0 +1,15 @@
+# Development Keycloak with a ready-made realm:
+#   admin console: http://localhost:8080  (admin / admin)
+#   app users:     organizer / organizer  (has juryvote-admin)
+#                  guest / guest          (no admin role)
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./keycloak/juryvote-realm.json:/opt/keycloak/data/import/juryvote-realm.json:ro

@@ -1,0 +1,71 @@
+# JuryVote
+
+Jury members score pitches on their phones; organizers manage contests, unlock jury devices by scanning a QR code,
+follow the results live, and present the final ranking.
+
+Requirements and decisions: [docs/requirements.md](docs/requirements.md).
+
+## Structure
+
+```
+src/JuryVote.Core     domain, pure scoring (Scoring.fs), services + the small interfaces they depend on
+src/JuryVote.Data     SQLite stores (Dapper), DDL scripts (Sql/NNNN_*.sql), migration runner
+src/JuryVote.Api      ASP.NET Core controllers, cookie auth + policies, Keycloak OIDC, composition root
+tests/JuryVote.Tests  Expecto tests (scoring; services against in-memory SQLite)
+frontend              Vue 3 + TypeScript + Vite
+dev                   Keycloak for development (docker compose)
+```
+
+## Development
+
+```sh
+docker compose -f dev/docker-compose.yml up -d     # Keycloak on :8080, realm "juryvote"
+dotnet run --project src/JuryVote.Api              # API on :5080 (creates data/juryvote.db)
+cd frontend && npm install && npm run dev          # UI on http://localhost:5173
+```
+
+In VS Code: run the task **Dev** (the default build task, Ctrl+Shift+B). It also starts Keycloak. There are also tasks for
+**Server**, **Client** and **Keycloak: up**. The server creates and upgrades the database on startup.
+
+- Jury device: open http://localhost:5173 to see a pairing code and QR code.
+- Admin: http://localhost:5173/admin. Sign in as `organizer` / `organizer` (has `juryvote-admin`) or as
+  `guest` / `guest` (no access).
+- The browser camera needs a secure context. `localhost` is fine; to scan from a phone, serve the app over HTTPS
+  (e.g. a reverse proxy or a tunnel) or type the code under the QR code.
+
+Demo data for visual checks: run the task **Seed demo data** (or `sqlite3 data/juryvote.db < dev/seed-demo.sql`)
+after the server has created the database. It adds ended contests with short, long and very long contest names, team
+names and subtitles (plus a tie and a team without votes) and one open contest; re-running replaces them.
+
+Tests: `dotnet test` (or `dotnet run --project tests/JuryVote.Tests` for Expecto's CLI).
+
+### Database changes
+
+Add a new script `src/JuryVote.Data/Sql/NNNN_description.sql` with the next number. Never edit a script that has
+already been applied. Scripts are applied in order at startup and recorded in `schema_version`.
+
+## Configuration
+
+| Key | Meaning |
+|---|---|
+| `ConnectionStrings:JuryVote` | SQLite connection string, default `Data Source=juryvote.db`. Relative paths are resolved against the API folder; development uses `../../data/juryvote.db` (outside the project, so `dotnet watch` ignores it) |
+| `Keycloak:Authority` | Realm URL, e.g. `https://sso.example.com/realms/juryvote` |
+| `Keycloak:ClientId` / `Keycloak:ClientSecret` | Confidential client with the standard flow |
+| `Keycloak:AdminRole` | Role required for the admin UI (realm or client role), default `juryvote-admin` |
+| `Keycloak:RequireHttpsMetadata` | `true` except for local development |
+| `DataProtection:KeysPath` | Directory for the cookie encryption keys; set it so sessions survive restarts (Docker: `/data/keys`) |
+| `RateLimiting:PairingRequestsPerMinute` | Pairing code requests allowed per client IP and minute, default 30. Jurors on the same Wi-Fi may share one IP |
+| `ForwardedHeaders:Enabled` | `true` behind a reverse proxy that sets `X-Forwarded-For/-Proto` (trusts any proxy) |
+
+Keycloak client: redirect URI `https://<host>/signin-oidc`, post-logout redirect URI `https://<host>/*`.
+
+## Production
+
+```sh
+docker build -t juryvote .
+docker run -p 8080:8080 -v juryvote-data:/data \
+  -e Keycloak__Authority=https://sso.example.com/realms/juryvote \
+  -e Keycloak__ClientSecret=... -e ForwardedHeaders__Enabled=true juryvote
+```
+
+Run it behind HTTPS. The camera, the `Secure` cookie flag and Keycloak all expect it.

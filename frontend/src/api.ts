@@ -1,0 +1,59 @@
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+/** True for responses that mean "this device has no valid juror session". */
+export function isSessionError(e: unknown): boolean {
+  return e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 409)
+}
+
+export function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+function redirectToLogin(): Promise<never> {
+  const returnUrl = location.pathname + location.search
+  location.href = `/auth/login?returnUrl=${encodeURIComponent(returnUrl)}`
+  return new Promise<never>(() => {}) // the page is navigating away
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { 'X-JuryVote': '1' }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+
+  const res = await fetch(url, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  if (res.status === 401 && url.startsWith('/api/admin')) return redirectToLogin()
+
+  if (!res.ok) {
+    let message = res.statusText || `Request failed (${res.status})`
+    try {
+      const json = await res.json()
+      if (json?.error) message = json.error
+      else if (json?.title) message = json.title
+    } catch {
+      /* no JSON body */
+    }
+    throw new ApiError(res.status, message)
+  }
+
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+export const api = {
+  get: <T>(url: string) => request<T>('GET', url),
+  post: <T = void>(url: string, body?: unknown) => request<T>('POST', url, body ?? {}),
+  put: <T = void>(url: string, body: unknown) => request<T>('PUT', url, body),
+  del: <T = void>(url: string) => request<T>('DELETE', url),
+}

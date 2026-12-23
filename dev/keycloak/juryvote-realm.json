@@ -1,0 +1,51 @@
+{
+  "realm": "juryvote",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      { "name": "juryvote-admin", "description": "May manage JuryVote contests" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "juryvote",
+      "name": "JuryVote",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "dev-secret-change-me",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:5173/signin-oidc", "http://localhost:5080/signin-oidc"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:5080/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "organizer",
+      "email": "organizer@example.com",
+      "firstName": "Olivia",
+      "lastName": "Organizer",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "organizer", "temporary": false }],
+      "realmRoles": ["juryvote-admin", "default-roles-juryvote"]
+    },
+    {
+      "username": "guest",
+      "email": "guest@example.com",
+      "firstName": "Gus",
+      "lastName": "Guest",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "guest", "temporary": false }],
+      "realmRoles": ["default-roles-juryvote"]
+    }
+  ]
+}

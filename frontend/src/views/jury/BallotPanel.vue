@@ -1,0 +1,314 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+import { api, ApiError, isSessionError } from '../../api'
+import { fmt, range } from '../../format'
+import type { Ballot, Criterion } from '../../types'
+import PollTimer from '../../components/PollTimer.vue'
+
+const props = defineProps<{ initial: Ballot }>()
+const emit = defineEmits<{ ended: [] }>()
+
+const key = (teamId: number, criterionId: number) => `${teamId}:${criterionId}`
+
+const ballot = ref<Ballot>(props.initial)
+const scores = reactive(new Map<string, number>())
+/** Keys whose last save failed: the juror has to tap again. */
+const failed = reactive(new Set<string>())
+/** When a key was last changed locally, so a poll started earlier doesn't overwrite it. */
+const changedAt = new Map<string, number>()
+
+function applyServerVotes(b: Ballot, requestedAt: number) {
+  const server = new Map(b.votes.map((v) => [key(v.teamId, v.criterionId), v.score]))
+  for (const k of new Set([...scores.keys(), ...server.keys()])) {
+    if ((changedAt.get(k) ?? 0) > requestedAt) continue
+    const s = server.get(k)
+    if (s === undefined) scores.delete(k)
+    else scores.set(k, s)
+  }
+}
+applyServerVotes(props.initial, 0)
+
+const selectedTeamId = ref<number | null>(props.initial.currentTeamId ?? props.initial.teams[0]?.id ?? null)
+let lastCurrentTeamId = props.initial.currentTeamId
+
+const teamIndex = computed(() => ballot.value.teams.findIndex((t) => t.id === selectedTeamId.value))
+const team = computed(() => ballot.value.teams[teamIndex.value] ?? null)
+
+function scoredCount(teamId: number) {
+  return ballot.value.criteria.filter((c) => scores.has(key(teamId, c.id))).length
+}
+const isComplete = (teamId: number) => scoredCount(teamId) === ballot.value.criteria.length
+
+const teamTotal = computed(() => {
+  if (!team.value) return 0
+  return ballot.value.criteria.reduce((sum, c) => sum + c.weight * (scores.get(key(team.value!.id, c.id)) ?? 0), 0)
+})
+const maxTotal = computed(() => ballot.value.criteria.reduce((sum, c) => sum + c.weight * c.maxScore, 0))
+
+async function poll() {
+  const requestedAt = Date.now()
+  try {
+    const b = await api.get<Ballot>('/api/jury/ballot')
+    ballot.value = b
+    applyServerVotes(b, requestedAt)
+    // Follow the "now pitching" marker when the admin moves it; otherwise keep the juror's selection.
+    if (b.currentTeamId !== lastCurrentTeamId) {
+      lastCurrentTeamId = b.currentTeamId
+      if (b.currentTeamId != null) selectedTeamId.value = b.currentTeamId
+    }
+    if (!b.teams.some((t) => t.id === selectedTeamId.value)) selectedTeamId.value = b.teams[0]?.id ?? null
+  } catch (e) {
+    if (isSessionError(e)) emit('ended')
+    throw e
+  }
+}
+
+async function vote(criterion: Criterion, score: number) {
+  if (!team.value) return
+  const k = key(team.value.id, criterion.id)
+  const previous = scores.get(k)
+  scores.set(k, score)
+  failed.delete(k)
+  changedAt.set(k, Date.now())
+  try {
+    await api.put('/api/jury/votes', { teamId: team.value.id, criterionId: criterion.id, score })
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+      emit('ended') // session gone: contest ended or juror removed
+      return
+    }
+    if (scores.get(k) === score) {
+      if (previous === undefined) scores.delete(k)
+      else scores.set(k, previous)
+    }
+    failed.add(k)
+  }
+}
+
+function go(offset: number) {
+  const next = ballot.value.teams[teamIndex.value + offset]
+  if (next) selectedTeamId.value = next.id
+}
+</script>
+
+<template>
+  <section class="ballot">
+    <header class="bar">
+      <div class="who">
+        <strong>{{ ballot.contestName }}</strong>
+        <span class="muted">{{ ballot.jurorName }}</span>
+      </div>
+      <PollTimer :interval-ms="10000" :action="poll" />
+    </header>
+
+    <nav class="teams" aria-label="Teams">
+      <button
+        v-for="t in ballot.teams"
+        :key="t.id"
+        type="button"
+        class="chip"
+        :class="{ active: t.id === selectedTeamId, done: isComplete(t.id) }"
+        @click="selectedTeamId = t.id"
+      >
+        <span v-if="t.id === ballot.currentTeamId" class="live" title="Now pitching">●</span>
+        {{ t.title }}
+        <span v-if="isComplete(t.id)" aria-label="complete">✓</span>
+      </button>
+    </nav>
+
+    <div v-if="!team" class="muted empty">No teams yet.</div>
+
+    <article v-else class="team">
+      <div class="team-head">
+        <div>
+          <h1>{{ team.title }}</h1>
+          <p v-if="team.subtitle" class="muted">{{ team.subtitle }}</p>
+        </div>
+        <span v-if="team.id === ballot.currentTeamId" class="badge live-badge">Now pitching</span>
+      </div>
+
+      <div v-for="c in ballot.criteria" :key="c.id" class="criterion" :class="{ failed: failed.has(key(team.id, c.id)) }">
+        <div class="criterion-head">
+          <h2>{{ c.name }}</h2>
+          <span class="muted weight">× {{ fmt(c.weight) }}</span>
+        </div>
+        <p v-if="c.description" class="muted description">{{ c.description }}</p>
+        <div class="scores" role="radiogroup" :aria-label="c.name">
+          <button
+            v-for="s in range(c.minScore, c.maxScore)"
+            :key="s"
+            type="button"
+            role="radio"
+            :aria-checked="scores.get(key(team.id, c.id)) === s"
+            class="score"
+            :class="{ selected: scores.get(key(team.id, c.id)) === s }"
+            @click="vote(c, s)"
+          >
+            {{ s }}
+          </button>
+        </div>
+        <p v-if="failed.has(key(team.id, c.id))" class="error small">Not saved – please tap again.</p>
+      </div>
+
+      <p class="muted total">
+        Your score: <strong>{{ fmt(teamTotal) }}</strong> / {{ fmt(maxTotal) }} · {{ scoredCount(team.id) }} of
+        {{ ballot.criteria.length }} scored
+      </p>
+    </article>
+
+    <footer v-if="team" class="pager">
+      <button type="button" :disabled="teamIndex <= 0" @click="go(-1)">‹ Previous</button>
+      <span class="muted">{{ teamIndex + 1 }} / {{ ballot.teams.length }}</span>
+      <button type="button" :disabled="teamIndex >= ballot.teams.length - 1" @click="go(1)">Next ›</button>
+    </footer>
+  </section>
+</template>
+
+<style scoped>
+.ballot {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  max-width: 44rem;
+  width: 100%;
+  margin: 0 auto;
+}
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.who {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  min-width: 0;
+}
+.who strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.teams {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  padding: 0.6rem 1rem;
+  scrollbar-width: thin;
+}
+.chip {
+  flex: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.9rem;
+}
+.chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.chip.done:not(.active) {
+  border-color: var(--ok);
+}
+.live {
+  color: var(--live);
+}
+.chip.active .live {
+  color: inherit;
+}
+.team {
+  padding: 0 1rem 1rem;
+  flex: 1;
+}
+.team-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
+}
+.team-head h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+.team-head p {
+  margin: 0.2rem 0 0;
+}
+.live-badge {
+  background: var(--live);
+  color: #fff;
+}
+.criterion {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.8rem;
+  margin-bottom: 0.75rem;
+}
+.criterion.failed {
+  border-color: var(--danger);
+}
+.criterion-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.criterion h2 {
+  font-size: 1.05rem;
+  margin: 0;
+}
+.description {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+}
+.scores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.9rem, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+.score {
+  height: 2.9rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.score.selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.small {
+  font-size: 0.85rem;
+  margin: 0.4rem 0 0;
+}
+.total {
+  text-align: center;
+}
+.pager {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.6rem 1rem calc(0.6rem + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+.empty {
+  padding: 2rem;
+  text-align: center;
+}
+</style>
