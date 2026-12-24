@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 /**
  * Runs `action` every `intervalMs` and shows the countdown.
@@ -20,6 +20,25 @@ const visible = props.intervalMs >= MIN_VISIBLE_INTERVAL_MS
 
 const remaining = ref(props.intervalMs)
 const running = ref(false)
+
+// The ring is animated by one CSS transition per countdown (full → empty over the whole interval), with
+// the duration set on the element, so the browser animates it smoothly; JS only updates the seconds.
+const circumference = 2 * Math.PI * 8
+const bar = ref<SVGCircleElement | null>(null)
+const draining = ref(false)
+
+async function restartRing() {
+  draining.value = false
+  await nextTick()
+  bar.value?.getBoundingClientRect() // flush the "full" state so the transition starts from there
+  draining.value = true
+}
+
+const barStyle = computed(() =>
+  draining.value && !running.value
+    ? { strokeDashoffset: circumference, transition: `stroke-dashoffset ${props.intervalMs}ms linear` }
+    : { strokeDashoffset: running.value ? circumference : 0, transition: 'none' },
+)
 let timer: ReturnType<typeof setInterval> | undefined
 let last = Date.now()
 
@@ -34,6 +53,7 @@ async function trigger() {
     running.value = false
     remaining.value = props.intervalMs
     last = Date.now()
+    if (visible) void restartRing()
   }
 }
 
@@ -48,6 +68,7 @@ function tick() {
 onMounted(() => {
   last = Date.now()
   timer = setInterval(tick, 200)
+  if (visible) void restartRing()
   if (props.immediate) void trigger()
 })
 onBeforeUnmount(() => clearInterval(timer))
@@ -55,22 +76,13 @@ onBeforeUnmount(() => clearInterval(timer))
 defineExpose({ trigger })
 
 const seconds = computed(() => Math.max(0, Math.ceil(remaining.value / 1000)))
-const progress = computed(() => Math.min(1, Math.max(0, remaining.value / props.intervalMs)))
-const circumference = 2 * Math.PI * 8
 </script>
 
 <template>
   <button v-if="visible" type="button" class="poll-timer" :class="{ running }" title="Refresh now" @click="trigger">
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
       <circle cx="10" cy="10" r="8" class="track" />
-      <circle
-        cx="10"
-        cy="10"
-        r="8"
-        class="bar"
-        :stroke-dasharray="circumference"
-        :stroke-dashoffset="circumference * (1 - progress)"
-      />
+      <circle ref="bar" cx="10" cy="10" r="8" class="bar" :stroke-dasharray="circumference" :style="barStyle" />
     </svg>
     <span>{{ running ? '…' : `${seconds}s` }}</span>
   </button>
@@ -108,7 +120,6 @@ svg {
   stroke: var(--accent);
   stroke-width: 2.5;
   stroke-linecap: round;
-  transition: stroke-dashoffset 0.2s linear;
 }
 .running svg {
   animation: spin 0.8s linear infinite;
