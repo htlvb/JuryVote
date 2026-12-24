@@ -135,7 +135,7 @@ function exportCsv() {
     <section class="card">
       <h2>Ranking</h2>
       <div class="scroll">
-        <table>
+        <table class="ranking">
           <thead>
             <tr>
               <th class="num">#</th>
@@ -152,8 +152,10 @@ function exportCsv() {
             <tr v-for="t in results.ranking" :key="t.teamId">
               <td class="num rank">{{ t.rank }}</td>
               <td>
-                <NameTag kind="team" :name="t.title" />
-                <div v-if="t.subtitle" class="muted small subtitle">{{ t.subtitle }}</div>
+                <div class="team-cell">
+                  <NameTag kind="team" :name="t.title" />
+                  <div v-if="t.subtitle" class="muted small subtitle">{{ t.subtitle }}</div>
+                </div>
               </td>
               <td class="num"><strong>{{ fmt(t.total) }}</strong></td>
               <td class="num">{{ fmtPercent(t.percent) }}</td>
@@ -178,8 +180,10 @@ function exportCsv() {
           <thead>
             <tr>
               <th class="corner">
-                <span class="axis-team"><EntityIcon kind="team" /> Team →</span>
-                <span><EntityIcon kind="juror" /> Jury ↓</span>
+                <div class="axes">
+                  <span><EntityIcon kind="juror" /> Jury ↓</span>
+                  <span><EntityIcon kind="team" /> Team →</span>
+                </div>
               </th>
               <th v-for="t in contest.teams" :key="t.id" class="num team-col">
                 <NameTag kind="team" :name="t.title" />
@@ -270,17 +274,28 @@ function exportCsv() {
 .corner {
   vertical-align: bottom;
 }
-.corner span {
-  display: block;
+.corner .axes {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
   font-weight: 400;
   color: var(--muted);
-}
-.corner .axis-team {
-  text-align: right;
+  white-space: nowrap;
 }
 .team-col {
   background: var(--accent-soft);
   vertical-align: bottom;
+}
+/* Ranking: rather scroll horizontally than wrap team names over several lines */
+.team-cell {
+  /* natural width up to 36rem: names only wrap beyond that, the table scrolls instead */
+  width: max-content;
+  min-width: 12rem;
+  max-width: 36rem;
+}
+.ranking td.num,
+.ranking th.num {
+  white-space: nowrap;
 }
 .subtitle {
   padding-left: 1.4em; /* aligned with the team name, after the icon */
