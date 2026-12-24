@@ -11,6 +11,7 @@
     <Compile Include="TestDb.fs" />
     <Compile Include="ScoringTests.fs" />
     <Compile Include="ContestServiceTests.fs" />
+    <Compile Include="StageServiceTests.fs" />
     <Compile Include="VotingServiceTests.fs" />
     <Compile Include="PairingServiceTests.fs" />
     <Compile Include="AuthTests.fs" />

@@ -15,6 +15,11 @@ const showScore = ref(false)
 
 const slide = computed(() => (index.value >= 0 ? presentation.value?.slides[index.value] : undefined))
 const lastIndex = computed(() => (presentation.value?.slides.length ?? 0) - 1)
+const caption = computed(() => {
+  const p = presentation.value
+  if (!p) return ''
+  return p.stageCount > 1 ? `${p.contestName} · ${p.stageName}` : p.contestName
+})
 
 function ordinal(n: number) {
   const s = ['th', 'st', 'nd', 'rd']
@@ -44,7 +49,7 @@ function onKey(e: KeyboardEvent) {
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
   try {
-    presentation.value = await api.get<Presentation>(`/api/admin/contests/${props.id}/presentation`)
+    presentation.value = await api.get<Presentation>(`/api/admin/stages/${props.id}/presentation`)
   } catch (e) {
     error.value = errorMessage(e)
   }
@@ -56,20 +61,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   <div class="presentation" @click.self="next">
     <div v-if="error" class="slide">
       <p class="error">{{ error }}</p>
-      <RouterLink :to="`/admin/contests/${id}`">Back to contest</RouterLink>
+      <RouterLink :to="`/admin/stages/${id}`">Back to stage</RouterLink>
     </div>
 
     <template v-else-if="presentation">
       <!-- Always rendered (only hidden on the title slide) so the slides don't jump when it appears. -->
       <header class="top" :class="{ hidden: !slide }" :aria-hidden="!slide">
         <img :src="logo" alt="" class="top-logo" />
-        <p class="caption">{{ presentation.contestName }}</p>
+        <p class="caption">{{ caption }}</p>
       </header>
 
       <Transition name="fade" mode="out-in">
         <div v-if="!slide" key="title" class="slide" @click="next">
           <img :src="logo" alt="" class="title-logo" />
-          <p class="eyebrow">Results</p>
+          <p class="eyebrow">{{ presentation.stageCount > 1 ? `Results · ${presentation.stageName}` : 'Results' }}</p>
           <h1 class="contest">{{ presentation.contestName }}</h1>
           <p class="hint">Click or press → to start</p>
         </div>
@@ -85,7 +90,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </Transition>
 
       <div class="toolbar" @click.stop>
-        <RouterLink :to="`/admin/contests/${id}`">Exit</RouterLink>
+        <RouterLink :to="`/admin/stages/${id}`">Exit</RouterLink>
         <button type="button" :disabled="index < 0" @click="previous">‹</button>
         <span>{{ index < 0 ? 'Title' : `${index + 1} / ${presentation.slides.length}` }}</span>
         <button type="button" :disabled="index >= lastIndex" @click="next">›</button>

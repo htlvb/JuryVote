@@ -11,6 +11,7 @@
     <Compile Include="Codes.fs" />
     <Compile Include="Validation.fs" />
     <Compile Include="ContestService.fs" />
+    <Compile Include="StageService.fs" />
     <Compile Include="VotingService.fs" />
     <Compile Include="PairingService.fs" />
   </ItemGroup>

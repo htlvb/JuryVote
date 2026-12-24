@@ -26,7 +26,6 @@ onMounted(async () => {
       </RouterLink>
       <nav>
         <RouterLink to="/admin">Contests</RouterLink>
-        <RouterLink to="/admin/pair">Scan juror</RouterLink>
       </nav>
       <span v-if="name" class="user">
         <span class="muted">{{ name }}</span>

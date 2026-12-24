@@ -110,3 +110,16 @@ let calculate (teams: Team list) (criteria: Criterion list) (jurors: Juror list)
       Ranking = ranking
       Cells = cells
       MissingVotes = cells |> List.sumBy (fun c -> c.Missing) }
+
+/// The teams that go on to the next stage. Teams tied at the cut-off all advance.
+let advancing (rule: Advancement) (ranking: TeamScore list) : Team list =
+    let eps = 1e-9
+
+    ranking
+    |> List.filter (fun t ->
+        match rule with
+        | AllTeams -> true
+        | TopN n -> t.Rank <= n
+        | MinPoints p -> t.Total >= p - eps
+        | MinPercent p -> t.Percent >= p - eps)
+    |> List.map _.Team

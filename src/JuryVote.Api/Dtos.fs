@@ -2,6 +2,7 @@
 module JuryVote.Api.Dtos
 
 open System
+open FsToolkit.ErrorHandling
 open JuryVote.Core
 
 type TeamDto =
@@ -29,6 +30,29 @@ type ContestSummaryDto =
       EndedAt: DateTimeOffset option
       IsOpen: bool
       TeamCount: int
+      StageCount: int
+      /// The open stage, or the last one once the contest has ended.
+      CurrentStageId: int64 option
+      CurrentStageName: string option
+      /// Jurors of the current stage.
+      JurorCount: int }
+
+/// rule: "all" | "top" | "minPoints" | "minPercent"; value: N, points or percent.
+type AdvancementDto = { Rule: string; Value: float option }
+
+type StageOverviewDto =
+    { Id: int64
+      Position: int
+      Name: string
+      /// "jury" | "public"
+      Kind: string
+      /// "planned" | "open" | "closed"
+      Status: string
+      OpenedAt: DateTimeOffset option
+      ClosedAt: DateTimeOffset option
+      ClosesAt: DateTimeOffset option
+      Advancement: AdvancementDto
+      TeamCount: int
       JurorCount: int }
 
 type ContestDto =
@@ -37,12 +61,39 @@ type ContestDto =
       CreatedAt: DateTimeOffset
       EndedAt: DateTimeOffset option
       IsOpen: bool
+      /// The contest's teams can't change any more.
+      TeamsLocked: bool
+      Teams: TeamDto array
+      Stages: StageOverviewDto array }
+
+type StageDto =
+    { Id: int64
+      ContestId: int64
+      ContestName: string
+      ContestIsOpen: bool
+      Position: int
+      StageCount: int
+      IsLast: bool
+      Name: string
+      Kind: string
+      Status: string
+      OpenedAt: DateTimeOffset option
+      ClosedAt: DateTimeOffset option
+      ClosesAt: DateTimeOffset option
+      Advancement: AdvancementDto
       CurrentTeamId: int64 option
       /// Teams, the set of criteria and score ranges can't change any more.
       StructureLocked: bool
       Teams: TeamDto array
       Criteria: CriterionDto array
       Jurors: JurorDto array }
+
+/// An open jury stage that devices can be paired with.
+type PairingTargetDto =
+    { StageId: int64
+      StageName: string
+      ContestId: int64
+      ContestName: string }
 
 type VoteDto =
     { JurorId: int64
@@ -74,7 +125,7 @@ type CellDto =
       Missing: int }
 
 type ResultsDto =
-    { Contest: ContestDto
+    { Stage: StageDto
       MaxTotal: float
       MissingVotes: int
       Ranking: TeamScoreDto array
@@ -88,6 +139,8 @@ type BallotVoteDto =
 
 type BallotDto =
     { ContestName: string
+      StageName: string
+      StageCount: int
       JurorName: string
       CurrentTeamId: int64 option
       Teams: TeamDto array
@@ -102,7 +155,11 @@ type SlideDto =
       Percent: float }
 
 type PresentationDto =
-    { ContestName: string
+    { ContestId: int64
+      ContestName: string
+      StageId: int64
+      StageName: string
+      StageCount: int
       MaxTotal: float
       /// From last rank to first.
       Slides: SlideDto array }
@@ -125,10 +182,22 @@ type CriterionInputDto =
       MaxScore: int }
 
 [<CLIMutable>]
+type AdvancementInputDto = { Rule: string; Value: float option }
+
+[<CLIMutable>]
+type StageInputDto =
+    { Name: string
+      Kind: string
+      ClosesAt: DateTimeOffset option
+      Advancement: AdvancementInputDto
+      Criteria: CriterionInputDto array }
+
+/// Without stages, the contest gets a single jury stage.
+[<CLIMutable>]
 type CreateContestRequest =
     { Name: string
-      Criteria: CriterionInputDto array
-      Teams: TeamInputDto array }
+      Teams: TeamInputDto array
+      Stages: StageInputDto array }
 
 [<CLIMutable>]
 type NameRequest = { Name: string }
@@ -149,7 +218,7 @@ type VoteRequest =
       Score: int }
 
 [<CLIMutable>]
-type RedeemPairingRequest = { ContestId: int64; Name: string }
+type RedeemPairingRequest = { StageId: int64; Name: string }
 
 // ---- Mapping ---------------------------------------------------------------------------------
 
@@ -174,6 +243,59 @@ let criterionInputs (xs: CriterionInputDto array) : CriterionInput list =
           MinScore = c.MinScore
           MaxScore = c.MaxScore })
 
+let kind =
+    function
+    | Jury -> "jury"
+    | Public -> "public"
+
+let advancement (a: Advancement) : AdvancementDto =
+    match a with
+    | AllTeams -> { Rule = "all"; Value = None }
+    | TopN n -> { Rule = "top"; Value = Some(float n) }
+    | MinPoints p -> { Rule = "minPoints"; Value = Some p }
+    | MinPercent p -> { Rule = "minPercent"; Value = Some p }
+
+/// Unknown rules or a missing value are passed on as invalid values, so validation reports them.
+let advancementInput (a: AdvancementInputDto) : Advancement =
+    if isNull (box a) then
+        AllTeams
+    else
+        let value = a.Value |> Option.defaultValue nan
+
+        match a.Rule with
+        | "top" -> TopN(if Double.IsNaN value then 0 else int value)
+        | "minPoints" -> MinPoints value
+        | "minPercent" -> MinPercent value
+        | _ -> AllTeams
+
+let stageInputs (xs: StageInputDto array) : Result<StageInput list, AppError> =
+    xs
+    |> arrayOrEmpty
+    |> List.traverseResultM (fun s ->
+        match s.Kind with
+        | "jury"
+        | null ->
+            Ok
+                { Name = s.Name
+                  Kind = Jury
+                  ClosesAt = s.ClosesAt
+                  Advancement = advancementInput s.Advancement
+                  Criteria = criterionInputs s.Criteria }
+        | "public" ->
+            Ok
+                { Name = s.Name
+                  Kind = Public
+                  ClosesAt = s.ClosesAt
+                  Advancement = advancementInput s.Advancement
+                  Criteria = [] }
+        | other -> Error(Invalid $"Unknown stage kind '{other}'."))
+
+let status (s: Stage) =
+    match s.Status with
+    | Planned -> "planned"
+    | Open -> "open"
+    | Closed -> "closed"
+
 let team (t: Team) : TeamDto =
     { Id = t.Id
       Title = t.Title
@@ -194,6 +316,9 @@ let summary (s: ContestSummary) : ContestSummaryDto =
       EndedAt = s.EndedAt
       IsOpen = s.EndedAt.IsNone
       TeamCount = s.TeamCount
+      StageCount = s.StageCount
+      CurrentStageId = s.CurrentStageId
+      CurrentStageName = s.CurrentStageName
       JurorCount = s.JurorCount }
 
 let contest (d: ContestDetails) : ContestDto =
@@ -202,7 +327,40 @@ let contest (d: ContestDetails) : ContestDto =
       CreatedAt = d.Contest.CreatedAt
       EndedAt = d.Contest.EndedAt
       IsOpen = d.Contest.IsOpen
-      CurrentTeamId = d.Contest.CurrentTeamId
+      TeamsLocked = d.AreTeamsLocked
+      Teams = d.Teams |> List.map team |> Array.ofList
+      Stages =
+        d.Stages
+        |> List.map (fun o ->
+            { Id = o.Stage.Id
+              Position = o.Stage.Position
+              Name = o.Stage.Name
+              Kind = kind o.Stage.Kind
+              Status = status o.Stage
+              OpenedAt = o.Stage.OpenedAt
+              ClosedAt = o.Stage.ClosedAt
+              ClosesAt = o.Stage.ClosesAt
+              Advancement = advancement o.Stage.Advancement
+              TeamCount = o.TeamCount
+              JurorCount = o.JurorCount })
+        |> Array.ofList }
+
+let stage (d: StageDetails) : StageDto =
+    { Id = d.Stage.Id
+      ContestId = d.Contest.Id
+      ContestName = d.Contest.Name
+      ContestIsOpen = d.Contest.IsOpen
+      Position = d.Stage.Position
+      StageCount = d.StageCount
+      IsLast = d.IsLast
+      Name = d.Stage.Name
+      Kind = kind d.Stage.Kind
+      Status = status d.Stage
+      OpenedAt = d.Stage.OpenedAt
+      ClosedAt = d.Stage.ClosedAt
+      ClosesAt = d.Stage.ClosesAt
+      Advancement = advancement d.Stage.Advancement
+      CurrentTeamId = d.Stage.CurrentTeamId
       StructureLocked = d.IsStructureLocked
       Teams = d.Teams |> List.map team |> Array.ofList
       Criteria = d.Criteria |> List.map criterion |> Array.ofList
@@ -214,8 +372,14 @@ let contest (d: ContestDetails) : ContestDto =
               CreatedAt = j.CreatedAt })
         |> Array.ofList }
 
-let results (d: ContestDetails, votes: Vote list, r: Scoring.Results) : ResultsDto =
-    { Contest = contest d
+let pairingTarget (c: Contest, s: Stage) : PairingTargetDto =
+    { StageId = s.Id
+      StageName = s.Name
+      ContestId = c.Id
+      ContestName = c.Name }
+
+let results (d: StageDetails, votes: Vote list, r: Scoring.Results) : ResultsDto =
+    { Stage = stage d
       MaxTotal = r.MaxTotal
       MissingVotes = r.MissingVotes
       Ranking =
@@ -257,8 +421,10 @@ let results (d: ContestDetails, votes: Vote list, r: Scoring.Results) : ResultsD
 
 let ballot (b: Ballot) : BallotDto =
     { ContestName = b.Contest.Name
+      StageName = b.Stage.Name
+      StageCount = b.StageCount
       JurorName = b.Juror.Name
-      CurrentTeamId = b.Contest.CurrentTeamId
+      CurrentTeamId = b.Stage.CurrentTeamId
       Teams = b.Teams |> List.map team |> Array.ofList
       Criteria = b.Criteria |> List.map criterion |> Array.ofList
       Votes =
@@ -272,8 +438,12 @@ let ballot (b: Ballot) : BallotDto =
             dto)
         |> Array.ofList }
 
-let presentation (c: Contest, maxTotal: float, slides: PresentationSlide list) : PresentationDto =
-    { ContestName = c.Name
+let presentation (d: StageDetails, maxTotal: float, slides: PresentationSlide list) : PresentationDto =
+    { ContestId = d.Contest.Id
+      ContestName = d.Contest.Name
+      StageId = d.Stage.Id
+      StageName = d.Stage.Name
+      StageCount = d.StageCount
       MaxTotal = maxTotal
       Slides =
         slides

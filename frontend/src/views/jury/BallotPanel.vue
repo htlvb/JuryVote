@@ -99,7 +99,7 @@ function go(offset: number) {
     <header class="bar">
       <img :src="logo" alt="" class="logo" />
       <div class="who">
-        <strong>{{ ballot.contestName }}</strong>
+        <strong>{{ ballot.contestName }}<template v-if="ballot.stageCount > 1"> · {{ ballot.stageName }}</template></strong>
         <NameTag kind="juror" :name="ballot.jurorName" class="muted" />
       </div>
       <PollTimer :interval-ms="10000" :action="poll" />

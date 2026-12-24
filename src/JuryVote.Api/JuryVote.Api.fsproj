@@ -12,6 +12,7 @@
     <Compile Include="Controllers/JuryController.fs" />
     <Compile Include="Controllers/AdminController.fs" />
     <Compile Include="Controllers/AdminContestsController.fs" />
+    <Compile Include="Controllers/AdminStagesController.fs" />
     <Compile Include="Chaos.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { api, errorMessage } from '../../api'
 import { fmtDate } from '../../format'
-import type { Contest, CriterionInput, TeamInput } from '../../types'
+import type { Contest, StageOverview, TeamInput } from '../../types'
 import EntityIcon from '../../components/EntityIcon.vue'
 import NameTag from '../../components/NameTag.vue'
 
@@ -14,18 +14,33 @@ const notice = ref('')
 
 const name = ref('')
 const teams = ref<TeamInput[]>([])
-const criteria = ref<CriterionInput[]>([])
-const jurorNames = ref<Record<number, string>>({})
 
 const editable = computed(() => contest.value?.isOpen ?? false)
-const structureEditable = computed(() => editable.value && !contest.value?.structureLocked)
+const teamsEditable = computed(() => editable.value && !contest.value?.teamsLocked)
+/** The open stage, or the last one once the contest has ended. */
+const currentStage = computed(() => {
+  const stages = contest.value?.stages ?? []
+  return stages.find((s) => s.status === 'open') ?? [...stages].reverse().find((s) => s.status === 'closed')
+})
+const statusLabel = (s: StageOverview) => ({ planned: 'Not yet open', open: 'Open', closed: 'Closed' })[s.status]
+const ruleLabel = (s: StageOverview) => {
+  const a = s.advancement
+  switch (a.rule) {
+    case 'top':
+      return `top ${a.value} advance`
+    case 'minPoints':
+      return `≥ ${a.value} points advance`
+    case 'minPercent':
+      return `≥ ${a.value} % advance`
+    default:
+      return 'all advance'
+  }
+}
 
 function reset(c: Contest) {
   contest.value = c
   name.value = c.name
   teams.value = c.teams.map((t) => ({ id: t.id, title: t.title, subtitle: t.subtitle }))
-  criteria.value = c.criteria.map((x) => ({ ...x }))
-  jurorNames.value = Object.fromEntries(c.jurors.map((j) => [j.id, j.name]))
 }
 
 async function load() {
@@ -53,19 +68,6 @@ const base = computed(() => `/api/admin/contests/${props.id}`)
 
 const saveName = () => run(() => api.put(`${base.value}/name`, { name: name.value }), 'Name saved.')
 const saveTeams = () => run(() => api.put(`${base.value}/teams`, { teams: teams.value }), 'Teams saved.')
-const saveCriteria = () => run(() => api.put(`${base.value}/criteria`, { criteria: criteria.value }), 'Criteria saved.')
-const renameJuror = (jurorId: number) =>
-  run(() => api.put(`${base.value}/jurors/${jurorId}/name`, { name: jurorNames.value[jurorId] }), 'Jury member renamed.')
-
-function removeJuror(jurorId: number, jurorName: string) {
-  if (!confirm(`Remove ${jurorName}? Their votes are deleted and their device is locked.`)) return
-  void run(() => api.del(`${base.value}/jurors/${jurorId}`), 'Jury member removed.')
-}
-
-function endContest() {
-  if (!confirm('End this contest? Voting stops for everyone and the contest is archived. This can’t be undone.')) return
-  void run(() => api.post(`${base.value}/end`), 'Contest ended.')
-}
 
 function move<T>(list: T[], index: number, offset: number) {
   const target = index + offset
@@ -75,15 +77,12 @@ function move<T>(list: T[], index: number, offset: number) {
 }
 
 const addTeam = () => teams.value.push({ id: null, title: '', subtitle: '' })
-const addCriterion = () =>
-  criteria.value.push({ id: null, name: '', description: '', weight: 1, minScore: 0, maxScore: 5 })
 
 const teamsDirty = computed(
   () =>
     JSON.stringify(teams.value) !==
     JSON.stringify(contest.value?.teams.map((t) => ({ id: t.id, title: t.title, subtitle: t.subtitle })) ?? []),
 )
-const criteriaDirty = computed(() => JSON.stringify(criteria.value) !== JSON.stringify(contest.value?.criteria ?? []))
 
 watch(() => props.id, load, { immediate: true })
 </script>
@@ -101,14 +100,9 @@ watch(() => props.id, load, { immediate: true })
         </p>
       </div>
       <div class="actions">
-        <RouterLink class="button" :to="`/admin/contests/${contest.id}/results`">Results</RouterLink>
-        <RouterLink v-if="!contest.isOpen" class="button" :to="`/admin/contests/${contest.id}/presentation`">
-          Presentation
+        <RouterLink v-if="currentStage" class="button primary" :to="`/admin/stages/${currentStage.id}`">
+          {{ contest.isOpen ? 'Open stage' : 'Results' }}
         </RouterLink>
-        <RouterLink v-if="contest.isOpen" class="button primary" :to="`/admin/pair?contest=${contest.id}`">
-          Add juror (scan)
-        </RouterLink>
-        <button v-if="contest.isOpen" type="button" class="danger" @click="endContest">End contest</button>
       </div>
     </div>
 
@@ -125,12 +119,12 @@ watch(() => props.id, load, { immediate: true })
 
     <section class="card">
       <h2><EntityIcon kind="team" /> Teams <span class="muted">({{ contest.teams.length }})</span></h2>
-      <p v-if="editable && contest.structureLocked" class="muted">Teams are fixed because jury members have been added.</p>
-      <p v-if="structureEditable && !teams.length" class="muted">Add the teams in pitch order.</p>
+      <p v-if="editable && contest.teamsLocked" class="muted">Teams are fixed because the first stage has jury members.</p>
+      <p v-if="teamsEditable && !teams.length" class="muted">Add the teams in pitch order.</p>
       <ol class="editor">
         <li v-for="(t, i) in teams" :key="t.id ?? `new-${i}`" class="editor-row">
           <span class="index">{{ i + 1 }}</span>
-          <template v-if="structureEditable">
+          <template v-if="teamsEditable">
             <input v-model="t.title" placeholder="Title (e.g. product name)" maxlength="200" />
             <input v-model="t.subtitle" placeholder="Subtitle (e.g. team members)" maxlength="300" />
           </template>
@@ -138,84 +132,35 @@ watch(() => props.id, load, { immediate: true })
             <NameTag kind="team" :name="t.title" class="text" />
             <span class="text muted">{{ t.subtitle }}</span>
           </template>
-          <span v-if="structureEditable" class="row-actions">
+          <span v-if="teamsEditable" class="row-actions">
             <button type="button" title="Move up" :disabled="i === 0" @click="move(teams, i, -1)">↑</button>
             <button type="button" title="Move down" :disabled="i === teams.length - 1" @click="move(teams, i, 1)">↓</button>
             <button type="button" title="Remove" @click="teams.splice(i, 1)">✕</button>
           </span>
         </li>
       </ol>
-      <div v-if="structureEditable" class="row">
+      <div v-if="teamsEditable" class="row">
         <button type="button" @click="addTeam">+ Add team</button>
         <button type="button" class="primary" :disabled="!teamsDirty" @click="saveTeams">Save teams</button>
       </div>
     </section>
 
     <section class="card">
-      <h2>Criteria <span class="muted">({{ contest.criteria.length }})</span></h2>
-      <p v-if="editable && contest.structureLocked" class="muted">
-        Jury members have been added: names, descriptions and weights can still change, criteria and score ranges can't.
-      </p>
-      <div class="criteria">
-        <div v-for="(c, i) in criteria" :key="c.id ?? `new-${i}`" class="criterion">
-          <div v-if="editable" class="criterion-main">
-            <input v-model="c.name" placeholder="Name (e.g. Innovation & creativity)" maxlength="200" />
-            <textarea v-model="c.description" placeholder="Description (optional, shown to the jury)" maxlength="1000" rows="2" />
-          </div>
-          <div v-else class="criterion-main">
-            <strong class="text">{{ c.name }}</strong>
-            <span v-if="c.description" class="text muted">{{ c.description }}</span>
-          </div>
-          <div class="numbers">
-            <label>
-              Weight
-              <input v-if="editable" v-model.number="c.weight" type="number" min="0.1" max="100" step="0.1" />
-              <span v-else class="value">{{ c.weight }}</span>
-            </label>
-            <label>
-              Min
-              <input v-if="structureEditable" v-model.number="c.minScore" type="number" min="0" step="1" />
-              <span v-else class="value">{{ c.minScore }}</span>
-            </label>
-            <label>
-              Max
-              <input v-if="structureEditable" v-model.number="c.maxScore" type="number" min="1" step="1" />
-              <span v-else class="value">{{ c.maxScore }}</span>
-            </label>
-          </div>
-          <span v-if="structureEditable" class="row-actions">
-            <button type="button" title="Move up" :disabled="i === 0" @click="move(criteria, i, -1)">↑</button>
-            <button type="button" title="Move down" :disabled="i === criteria.length - 1" @click="move(criteria, i, 1)">↓</button>
-            <button type="button" title="Remove" @click="criteria.splice(i, 1)">✕</button>
+      <h2>Stages <span class="muted">({{ contest.stages.length }})</span></h2>
+      <ol class="stages">
+        <li v-for="s in contest.stages" :key="s.id" class="stage" :class="s.status">
+          <span class="index">{{ s.position }}</span>
+          <RouterLink :to="`/admin/stages/${s.id}`" class="stage-name">{{ s.name }}</RouterLink>
+          <span class="badge" :class="s.status">{{ statusLabel(s) }}</span>
+          <span class="muted small">
+            {{ s.kind === 'jury' ? 'Jury vote' : 'Public voting' }}
+            <template v-if="s.status !== 'planned'">
+              · <EntityIcon kind="team" /> {{ s.teamCount }} · <EntityIcon kind="juror" /> {{ s.jurorCount }}
+            </template>
+            <template v-if="s.position < contest.stages.length"> · {{ ruleLabel(s) }}</template>
           </span>
-        </div>
-      </div>
-      <div v-if="editable" class="row">
-        <button v-if="structureEditable" type="button" @click="addCriterion">+ Add criterion</button>
-        <button type="button" class="primary" :disabled="!criteriaDirty" @click="saveCriteria">Save criteria</button>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2><EntityIcon kind="juror" /> Jury <span class="muted">({{ contest.jurors.length }})</span></h2>
-      <p v-if="!contest.jurors.length" class="muted">
-        No jury members yet.
-        <template v-if="contest.isOpen">Use “Add juror (scan)” to scan the code shown on a juror’s device.</template>
-      </p>
-      <ul class="jurors">
-        <li v-for="j in contest.jurors" :key="j.id" :class="{ editable }">
-          <template v-if="editable">
-            <span class="name-input">
-              <EntityIcon kind="juror" />
-              <input v-model="jurorNames[j.id]" maxlength="100" :aria-label="`Name of ${j.name}`" />
-            </span>
-            <button type="button" :disabled="jurorNames[j.id] === j.name" @click="renameJuror(j.id)">Rename</button>
-            <button type="button" class="danger" @click="removeJuror(j.id, j.name)">Remove</button>
-          </template>
-          <NameTag v-else kind="juror" :name="j.name" />
-          <span class="muted small joined">joined {{ fmtDate(j.createdAt) }}</span>
         </li>
-      </ul>
+      </ol>
     </section>
   </template>
 </template>
@@ -275,68 +220,27 @@ watch(() => props.id, load, { immediate: true })
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.value {
-  color: var(--text);
-  font-size: 1rem;
-}
-.criteria {
-  display: grid;
-  gap: 0.6rem;
-  margin-bottom: 0.75rem;
-}
-.criterion {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 0.6rem;
-  align-items: start;
-  padding: 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.criterion-main {
-  display: grid;
-  gap: 0.4rem;
-}
-.numbers {
-  display: grid;
-  grid-template-columns: repeat(3, 5.5rem);
-  gap: 0.4rem;
-}
-.numbers label {
-  display: grid;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-.jurors {
+.stages {
   list-style: none;
   padding: 0;
   margin: 0;
   display: grid;
   gap: 0.4rem;
 }
-.jurors li {
+.stage {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.25rem 0.6rem;
 }
-.joined {
-  white-space: nowrap;
+.stage .index {
+  width: 1.5rem;
 }
-/* Narrow screens: name input on its own line, buttons and "joined" below. */
-.jurors li.editable .name-input {
-  flex: 1 1 100%;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
+.stage-name {
+  font-weight: 600;
 }
-/* Wide screens: name input, Rename, Remove and "joined" in one row, aligned across jurors. */
-@media (min-width: 40rem) {
-  .jurors li.editable {
-    display: grid;
-    grid-template-columns: minmax(0, 22rem) auto auto 1fr;
-  }
+.stage.planned .stage-name {
+  font-weight: 400;
 }
 .small {
   font-size: 0.85rem;
@@ -349,9 +253,6 @@ watch(() => props.id, load, { immediate: true })
   .editor-row .text.muted,
   .editor-row .row-actions {
     grid-column: 2;
-  }
-  .criterion {
-    grid-template-columns: 1fr;
   }
 }
 </style>

@@ -24,14 +24,14 @@ let tests =
                   let! state = env.Pairing.Poll "dev-1"
                   Expect.equal state (Pending code) "pending"
 
-                  let! redeemed = env.Pairing.Redeem(code, d.Contest.Id, "Ann")
+                  let! redeemed = env.Pairing.Redeem(code, d.Stage.Id, "Ann")
                   let jurorId = expectOk redeemed
                   let! state = env.Pairing.Poll "dev-1"
                   Expect.equal state (Paired jurorId) "paired"
                   let! state = env.Pairing.Poll "dev-1"
                   Expect.equal state NoPairing "consumed"
 
-                  let! details = reload env d.Contest.Id
+                  let! details = reload env d.Stage.Id
                   Expect.equal (details.Jurors |> List.map _.Name) [ "Ann" ] "juror created"
               })
 
@@ -39,8 +39,8 @@ let tests =
               task {
                   let! d = createContest env
                   let! code = env.Pairing.Start "dev-1"
-                  let! _ = env.Pairing.Redeem(code, d.Contest.Id, "Ann")
-                  let! again = env.Pairing.Redeem(code, d.Contest.Id, "Bob")
+                  let! _ = env.Pairing.Redeem(code, d.Stage.Id, "Ann")
+                  let! again = env.Pairing.Redeem(code, d.Stage.Id, "Bob")
                   Expect.isTrue (expectError again |> isNotFound) "already used"
                   let! check = env.Pairing.Check code
                   Expect.isTrue (expectError check |> isNotFound) "no longer pending"
@@ -51,7 +51,7 @@ let tests =
                   let! d = createContest env
                   let! oldCode = env.Pairing.Start "dev-1"
                   let! newCode = env.Pairing.Start "dev-1"
-                  let! old = env.Pairing.Redeem(oldCode, d.Contest.Id, "Ann")
+                  let! old = env.Pairing.Redeem(oldCode, d.Stage.Id, "Ann")
                   Expect.isTrue (expectError old |> isNotFound) "old code"
                   let! check = env.Pairing.Check newCode
                   expectOk check
@@ -64,7 +64,7 @@ let tests =
                   let! _ = env.Pairing.Start "dev-1"
                   let! check = env.Pairing.Check "abcd-2345"
                   expectOk check
-                  let! redeemed = env.Pairing.Redeem(" abcd 2345 ", d.Contest.Id, "Ann")
+                  let! redeemed = env.Pairing.Redeem(" abcd 2345 ", d.Stage.Id, "Ann")
                   expectOk redeemed |> ignore
               })
 
@@ -89,7 +89,7 @@ let tests =
                   env.Clock.Advance(TimeSpan.FromSeconds 1.0)
                   let! check = env.Pairing.Check code
                   Expect.isTrue (expectError check |> isNotFound) "expired for the admin"
-                  let! redeem = env.Pairing.Redeem(code, d.Contest.Id, "Ann")
+                  let! redeem = env.Pairing.Redeem(code, d.Stage.Id, "Ann")
                   Expect.isTrue (expectError redeem |> isNotFound) "can't be redeemed"
                   let! state = env.Pairing.Poll "dev-1"
                   Expect.equal state NoPairing "the device asks for a new code"
@@ -99,7 +99,7 @@ let tests =
               task {
                   let! d = createContest env
                   let! code = env.Pairing.Start "dev-1"
-                  let! _ = env.Pairing.Redeem(code, d.Contest.Id, "Ann")
+                  let! _ = env.Pairing.Redeem(code, d.Stage.Id, "Ann")
                   env.Clock.Advance(TimeSpan.FromHours 25.0)
                   let! state = env.Pairing.Poll "dev-1"
                   Expect.equal state NoPairing "too late to pick up"
@@ -122,19 +122,24 @@ let tests =
                   Expect.equal after [ "NEW44444"; "RECENT33" ] "only the expired code is gone"
               })
 
-          testEnv "jurors can only be added to open contests that have teams and criteria" (fun env ->
+          testEnv "jurors can only be added to open jury stages that have teams and criteria" (fun env ->
               task {
-                  let! empty = env.Contests.Create("Empty", [], [])
+                  let! empty = createWith env [] []
                   let! code = env.Pairing.Start "dev-1"
-                  let! noTeams = env.Pairing.Redeem(code, expectOk empty, "Ann")
+                  let! noTeams = env.Pairing.Redeem(code, empty.Stage.Id, "Ann")
                   Expect.isTrue (expectError noTeams |> isConflict) "no teams or criteria"
 
+                  let! twoStages = createWith env [ team "A" ] [ juryStage "One" pitchCriteria; juryStage "Two" pitchCriteria ]
+                  let! contest = getContest env twoStages.Contest.Id
+                  let! planned = env.Pairing.Redeem(code, contest.Stages[1].Stage.Id, "Ann")
+                  Expect.isTrue (expectError planned |> isConflict) "not yet open"
+
                   let! d = createContest env
-                  let! _ = env.Contests.End d.Contest.Id
-                  let! ended = env.Pairing.Redeem(code, d.Contest.Id, "Ann")
+                  let! _ = env.Stages.Close d.Stage.Id
+                  let! ended = env.Pairing.Redeem(code, d.Stage.Id, "Ann")
                   Expect.isTrue (expectError ended |> isConflict) "ended"
 
-                  let! noName = env.Pairing.Redeem(code, d.Contest.Id, " ")
+                  let! noName = env.Pairing.Redeem(code, d.Stage.Id, " ")
                   Expect.isTrue (expectError noName |> isInvalid) "name required"
 
                   let! check = env.Pairing.Check code

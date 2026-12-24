@@ -3,6 +3,7 @@ module JuryVote.Tests.ScoringTests
 open System
 open Expecto
 open JuryVote.Core
+open JuryVote.Core.Scoring
 
 let private teamA: Team = { Id = 1L; Title = "A"; Subtitle = "" }
 let private teamB: Team = { Id = 2L; Title = "B"; Subtitle = "" }
@@ -26,7 +27,7 @@ let private fit: Criterion =
 
 let private juror id : Juror =
     { Id = id
-      ContestId = 1L
+      StageId = 1L
       Name = $"J{id}"
       CreatedAt = DateTimeOffset.UnixEpoch }
 
@@ -114,4 +115,23 @@ let tests =
               Expect.equal (cell 2L 1L).Missing 1 "innovation missing"
               Expect.equal (cell 1L 2L).Missing 2 "nothing scored"
               Expect.equal results.MissingVotes 5 "0 + 2 + 1 + 2"
+          }
+          test "advancing teams follow the rule; ties at the cut-off all advance" {
+              let score title total percent rank : TeamScore =
+                  { Team = { Id = 0L; Title = title; Subtitle = "" }
+                    Rank = rank
+                    Total = total
+                    Percent = percent
+                    Criteria = []
+                    JurorsVoted = 0
+                    JurorsComplete = 0 }
+
+              let ranking = [ score "A" 10.0 100.0 1; score "B" 6.0 60.0 2; score "C" 6.0 60.0 2; score "D" 2.0 20.0 4 ]
+              let titles rule = Scoring.advancing rule ranking |> List.map _.Title
+              Expect.equal (titles AllTeams) [ "A"; "B"; "C"; "D" ] "all"
+              Expect.equal (titles (TopN 1)) [ "A" ] "top 1"
+              Expect.equal (titles (TopN 2)) [ "A"; "B"; "C" ] "top 2 with tie"
+              Expect.equal (titles (TopN 10)) [ "A"; "B"; "C"; "D" ] "more than there are"
+              Expect.equal (titles (MinPoints 6.0)) [ "A"; "B"; "C" ] "at least 6 points"
+              Expect.equal (titles (MinPercent 61.0)) [ "A" ] "at least 61 %"
           } ]

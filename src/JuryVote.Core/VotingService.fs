@@ -6,20 +6,22 @@ open FsToolkit.ErrorHandling
 type Ballot =
     { Juror: Juror
       Contest: Contest
+      Stage: Stage
+      StageCount: int
       Teams: Team list
       Criteria: Criterion list
       Votes: Vote list }
 
 /// Juror use cases.
-type VotingService(jurors: IJurorStore, contests: IContestStore, votes: IVoteStore, clock: TimeProvider) =
+type VotingService(jurors: IJurorStore, stages: IStageStore, votes: IVoteStore, clock: TimeProvider) =
 
     let load jurorId =
         taskResult {
             let! juror = jurors.Get jurorId
             let! juror = juror |> Result.requireSome (NotFound "Jury member not found.")
-            let! details = contests.Get juror.ContestId
-            let! details = details |> Result.requireSome (NotFound "Contest not found.")
-            do! details.Contest.IsOpen |> Result.requireTrue (Conflict "The contest has ended.")
+            let! details = stages.Get juror.StageId
+            let! details = details |> Result.requireSome (NotFound "Stage not found.")
+            do! details.Stage.IsOpen |> Result.requireTrue (Conflict "The stage has closed.")
             return juror, details
         }
 
@@ -31,6 +33,8 @@ type VotingService(jurors: IJurorStore, contests: IContestStore, votes: IVoteSto
             return
                 { Juror = juror
                   Contest = details.Contest
+                  Stage = details.Stage
+                  StageCount = details.StageCount
                   Teams = details.Teams
                   Criteria = details.Criteria
                   Votes = own }

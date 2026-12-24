@@ -3,8 +3,8 @@ namespace JuryVote.Core
 open System
 open FsToolkit.ErrorHandling
 
-/// Pairing a jury device with a contest: the device shows a code, an admin redeems it.
-type PairingService(pairings: IPairingStore, contests: IContestStore, codes: ICodeGenerator, clock: TimeProvider) =
+/// Pairing a jury device with a jury stage: the device shows a code, an admin redeems it.
+type PairingService(pairings: IPairingStore, stages: IStageStore, codes: ICodeGenerator, clock: TimeProvider) =
 
     let unknownCode = NotFound "Unknown, expired or already used code."
 
@@ -51,19 +51,20 @@ type PairingService(pairings: IPairingStore, contests: IContestStore, codes: ICo
             do! pending |> Result.requireTrue unknownCode
         }
 
-    /// Creates a new juror in the contest and links them to the device that shows the code.
-    member _.Redeem(code: string, contestId: int64, name: string) =
+    /// Creates a new juror in the stage and links them to the device that shows the code.
+    member _.Redeem(code: string, stageId: int64, name: string) =
         taskResult {
             let! name = Validation.jurorName name
-            let! details = contests.Get contestId
-            let! details = details |> Result.requireSome (NotFound "Contest not found.")
-            do! details.Contest.IsOpen |> Result.requireTrue (Conflict "The contest has ended.")
+            let! details = stages.Get stageId
+            let! details = details |> Result.requireSome (NotFound "Stage not found.")
+            do! details.Stage.IsOpen |> Result.requireTrue (Conflict "The stage isn't open.")
+            do! (details.Stage.Kind = Jury) |> Result.requireTrue (Invalid "Jury members can only join jury stages.")
 
             do!
                 (not details.Teams.IsEmpty && not details.Criteria.IsEmpty)
                 |> Result.requireTrue (Conflict "Add teams and criteria before adding jury members.")
 
             let now = clock.GetUtcNow()
-            let! jurorId = pairings.Redeem(Codes.normalize code, contestId, name, now, notBefore now)
+            let! jurorId = pairings.Redeem(Codes.normalize code, stageId, name, now, notBefore now)
             return! jurorId |> Result.requireSome unknownCode
         }

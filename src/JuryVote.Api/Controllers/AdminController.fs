@@ -28,10 +28,10 @@ type AdminController(pairing: PairingService) =
             return this.RespondEmpty result
         }
 
-    /// Creates a new juror in the contest and unlocks the device that shows the code.
+    /// Creates a new juror in the stage and unlocks the device that shows the code.
     [<HttpPost("pairings/{code}")>]
     member this.RedeemPairing(code: string, [<FromBody>] request: Dtos.RedeemPairingRequest) =
         task {
-            let! result = pairing.Redeem(code, request.ContestId, request.Name)
+            let! result = pairing.Redeem(code, request.StageId, request.Name)
             return this.Respond(result, fun jurorId -> box {| jurorId = jurorId |})
         }

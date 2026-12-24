@@ -163,6 +163,7 @@ let addApp (services: IServiceCollection) (connectionString: string) =
     let jurorStore = JurorStore db
     services.AddSingleton(db) |> ignore
     services.AddSingleton<IContestStore>(ContestStore db) |> ignore
+    services.AddSingleton<IStageStore>(StageStore db) |> ignore
     services.AddSingleton<IJurorStore>(jurorStore) |> ignore
     services.AddSingleton<IJurorSessionCheck>(jurorStore) |> ignore
     services.AddSingleton<IVoteStore>(VoteStore db) |> ignore
@@ -170,6 +171,7 @@ let addApp (services: IServiceCollection) (connectionString: string) =
     services.AddSingleton<ICodeGenerator>(Codes.RandomCodeGenerator()) |> ignore
     services.AddSingleton<TimeProvider>(TimeProvider.System) |> ignore
     services.AddSingleton<ContestService>() |> ignore
+    services.AddSingleton<StageService>() |> ignore
     services.AddSingleton<VotingService>() |> ignore
     services.AddSingleton<PairingService>() |> ignore
 

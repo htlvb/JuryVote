@@ -26,6 +26,33 @@ export interface ContestSummary {
   endedAt: string | null
   isOpen: boolean
   teamCount: number
+  stageCount: number
+  /** The open stage, or the last one once the contest has ended. */
+  currentStageId: number | null
+  currentStageName: string | null
+  /** Jurors of the current stage. */
+  jurorCount: number
+}
+
+export type StageKind = 'jury' | 'public'
+export type StageStatus = 'planned' | 'open' | 'closed'
+
+export interface Advancement {
+  rule: 'all' | 'top' | 'minPoints' | 'minPercent'
+  value: number | null
+}
+
+export interface StageOverview {
+  id: number
+  position: number
+  name: string
+  kind: StageKind
+  status: StageStatus
+  openedAt: string | null
+  closedAt: string | null
+  closesAt: string | null
+  advancement: Advancement
+  teamCount: number
   jurorCount: number
 }
 
@@ -35,11 +62,40 @@ export interface Contest {
   createdAt: string
   endedAt: string | null
   isOpen: boolean
+  teamsLocked: boolean
+  teams: Team[]
+  stages: StageOverview[]
+}
+
+export interface Stage {
+  id: number
+  contestId: number
+  contestName: string
+  contestIsOpen: boolean
+  position: number
+  stageCount: number
+  isLast: boolean
+  name: string
+  kind: StageKind
+  status: StageStatus
+  openedAt: string | null
+  closedAt: string | null
+  closesAt: string | null
+  advancement: Advancement
   currentTeamId: number | null
+  /** Teams, the set of criteria and score ranges can't change any more. */
   structureLocked: boolean
   teams: Team[]
   criteria: Criterion[]
   jurors: Juror[]
+}
+
+/** An open jury stage that devices can be paired with. */
+export interface PairingTarget {
+  stageId: number
+  stageName: string
+  contestId: number
+  contestName: string
 }
 
 export interface Vote {
@@ -70,7 +126,7 @@ export interface Cell {
 }
 
 export interface Results {
-  contest: Contest
+  stage: Stage
   maxTotal: number
   missingVotes: number
   ranking: TeamScore[]
@@ -80,6 +136,8 @@ export interface Results {
 
 export interface Ballot {
   contestName: string
+  stageName: string
+  stageCount: number
   jurorName: string
   currentTeamId: number | null
   teams: Team[]
@@ -88,7 +146,11 @@ export interface Ballot {
 }
 
 export interface Presentation {
+  contestId: number
   contestName: string
+  stageId: number
+  stageName: string
+  stageCount: number
   maxTotal: number
   slides: { rank: number; title: string; subtitle: string; total: number; percent: number }[]
 }

@@ -11,13 +11,13 @@ export const router = createRouter({
       children: [
         { path: '', component: () => import('./views/admin/ContestList.vue') },
         { path: 'contests/:id', component: () => import('./views/admin/ContestEdit.vue'), props: true },
-        { path: 'contests/:id/results', component: () => import('./views/admin/ContestResults.vue'), props: true },
+        { path: 'stages/:id', component: () => import('./views/admin/StageView.vue'), props: true },
         { path: 'pair', component: () => import('./views/admin/PairView.vue') },
       ],
     },
     // Full screen, without the admin layout.
     {
-      path: '/admin/contests/:id/presentation',
+      path: '/admin/stages/:id/presentation',
       component: () => import('./views/admin/PresentationView.vue'),
       props: true,
     },

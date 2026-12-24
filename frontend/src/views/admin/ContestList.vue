@@ -27,7 +27,7 @@ async function create() {
   busy.value = true
   error.value = ''
   try {
-    const { id } = await api.post<{ id: number }>('/api/admin/contests', { name: newName.value, teams: [], criteria: [] })
+    const { id } = await api.post<{ id: number }>('/api/admin/contests', { name: newName.value, teams: [] })
     await router.push(`/admin/contests/${id}`)
   } catch (e) {
     error.value = errorMessage(e)
@@ -47,7 +47,7 @@ async function duplicate(c: ContestSummary) {
 }
 
 async function remove(c: ContestSummary) {
-  const what = `${c.teamCount} teams, ${c.jurorCount} jury members`
+  const what = c.stageCount > 1 ? `${c.teamCount} teams, ${c.stageCount} stages` : `${c.teamCount} teams, ${c.jurorCount} jury members`
   if (!confirm(`Delete “${c.name}” with ${what} and all votes? This can’t be undone.`)) return
   error.value = ''
   try {
@@ -80,7 +80,9 @@ onMounted(load)
         {{ fmtDate(c.createdAt) }}
       </span>
       <span class="actions">
-        <RouterLink :to="`/admin/contests/${c.id}/results`">Results</RouterLink>
+        <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}`">
+          {{ c.stageCount > 1 ? `Stage: ${c.currentStageName}` : 'Results' }}
+        </RouterLink>
         <button type="button" class="link" @click="duplicate(c)">Duplicate</button>
         <button type="button" class="link danger" @click="remove(c)">Delete</button>
       </span>
@@ -97,8 +99,8 @@ onMounted(load)
         {{ fmtDate(c.endedAt) }}
       </span>
       <span class="actions">
-        <RouterLink :to="`/admin/contests/${c.id}/results`">Results</RouterLink>
-        <RouterLink :to="`/admin/contests/${c.id}/presentation`">Presentation</RouterLink>
+        <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}`">Results</RouterLink>
+        <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}/presentation`">Presentation</RouterLink>
         <button type="button" class="link" @click="duplicate(c)">Duplicate</button>
         <button type="button" class="link danger" @click="remove(c)">Delete</button>
       </span>

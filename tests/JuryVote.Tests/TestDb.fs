@@ -32,6 +32,7 @@ type Env =
       Clock: FakeTimeProvider
       Codes: FakeCodes
       Contests: ContestService
+      Stages: StageService
       Voting: VotingService
       Pairing: PairingService
       Sessions: IJurorSessionCheck
@@ -50,15 +51,17 @@ let create () =
     Migrations.run db (clock.GetUtcNow()) |> _.GetAwaiter().GetResult() |> ignore
     let codes = FakeCodes()
     let contests = ContestStore db
+    let stages = StageStore db
     let jurors = JurorStore db
     let votes = VoteStore db
 
     { Db = db
       Clock = clock
       Codes = codes
-      Contests = ContestService(contests, jurors, votes, clock)
-      Voting = VotingService(jurors, contests, votes, clock)
-      Pairing = PairingService(PairingStore db, contests, codes, clock)
+      Contests = ContestService(contests, stages, clock)
+      Stages = StageService(stages, jurors, votes, clock)
+      Voting = VotingService(jurors, stages, votes, clock)
+      Pairing = PairingService(PairingStore db, stages, codes, clock)
       Sessions = jurors
       KeepAlive = keepAlive }
 
@@ -100,32 +103,46 @@ let team title : TeamInput =
       Title = title
       Subtitle = $"{title} members" }
 
-/// Contest with criteria Innovation (w2, 1-5) and Fit (w1, 0-10), and teams Alpha, Beta.
-let createContest (env: Env) =
-    task {
-        let! id =
-            env.Contests.Create(
-                "Pitch Night",
-                [ criterion "Innovation" 2.0 1 5; criterion "Fit" 1.0 0 10 ],
-                [ team "Alpha"; team "Beta" ]
-            )
+let juryStage name (criteria: CriterionInput list) : StageInput =
+    { Name = name
+      Kind = Jury
+      ClosesAt = None
+      Advancement = AllTeams
+      Criteria = criteria }
 
-        let! details = env.Contests.Get(expectOk id)
-        return expectOk details
-    }
+let pitchCriteria = [ criterion "Innovation" 2.0 1 5; criterion "Fit" 1.0 0 10 ]
 
-/// Pairs a fresh device and returns the new juror's id.
-let addJuror (env: Env) (contestId: int64) (name: string) =
-    task {
-        let! code = env.Pairing.Start $"device-of-{name}"
-        let! jurorId = env.Pairing.Redeem(code, contestId, name)
-        return expectOk jurorId
-    }
-
-let reload (env: Env) (contestId: int64) =
+let getContest (env: Env) (contestId: int64) =
     task {
         let! details = env.Contests.Get contestId
         return expectOk details
+    }
+
+let reload (env: Env) (stageId: int64) =
+    task {
+        let! details = env.Stages.Get stageId
+        return expectOk details
+    }
+
+/// Creates a contest and returns its first (open) stage.
+let createWith (env: Env) (teams: TeamInput list) (stages: StageInput list) =
+    task {
+        let! id = env.Contests.Create("Pitch Night", teams, stages)
+        let! contest = getContest env (expectOk id)
+        return! reload env contest.Stages.Head.Stage.Id
+    }
+
+/// Single-stage contest with criteria Innovation (w2, 1-5) and Fit (w1, 0-10), and teams Alpha, Beta.
+/// Returns its stage.
+let createContest (env: Env) =
+    createWith env [ team "Alpha"; team "Beta" ] [ juryStage "Jury" pitchCriteria ]
+
+/// Pairs a fresh device with the stage and returns the new juror's id.
+let addJuror (env: Env) (stageId: int64) (name: string) =
+    task {
+        let! code = env.Pairing.Start $"device-of-{name}"
+        let! jurorId = env.Pairing.Redeem(code, stageId, name)
+        return expectOk jurorId
     }
 
 let asInput (c: Criterion) : CriterionInput =

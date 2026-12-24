@@ -18,6 +18,7 @@ let requiredText (field: string) (maxLength: int) (value: string) =
     |> Result.bind (fun v -> if v = "" then Error(Invalid $"{field} must not be empty.") else Ok v)
 
 let contestName = requiredText "Contest name" 200
+let stageName = requiredText "Stage name" 100
 let jurorName = requiredText "Name" 100
 
 [<Literal>]
@@ -53,6 +54,30 @@ let criterion (c: CriterionInput) =
             { c with
                 Name = name
                 Description = description }
+    }
+
+let advancement (a: Advancement) =
+    match a with
+    | AllTeams -> Ok a
+    | TopN n when n >= 1 -> Ok a
+    | TopN _ -> Error(Invalid "The number of advancing teams must be at least 1.")
+    | MinPoints p when not (Double.IsNaN p) && p >= 0.0 -> Ok a
+    | MinPoints _ -> Error(Invalid "The minimum points must not be negative.")
+    | MinPercent p when not (Double.IsNaN p) && p >= 0.0 && p <= 100.0 -> Ok a
+    | MinPercent _ -> Error(Invalid "The minimum percentage must be between 0 and 100.")
+
+let stage (s: StageInput) =
+    result {
+        let! name = stageName s.Name
+        do! (s.Kind = Jury) |> Result.requireTrue (Invalid "Public voting stages aren't available yet.")
+        let! advancement = advancement s.Advancement
+        let! criteria = s.Criteria |> List.traverseResultM criterion
+
+        return
+            { s with
+                Name = name
+                Advancement = advancement
+                Criteria = criteria |> List.map (fun c -> { c with Id = None }) }
     }
 
 /// All ids must exist in the contest and appear only once.

@@ -205,8 +205,13 @@ textarea {
   background: var(--notice-bg);
   color: var(--ok);
 }
-.badge.ended {
+.badge.ended,
+.badge.closed {
   background: var(--border);
+  color: var(--muted);
+}
+.badge.planned {
+  background: var(--accent-soft);
   color: var(--muted);
 }
 

@@ -6,16 +6,25 @@ open System.Threading.Tasks
 type IContestStore =
     abstract List: unit -> Task<ContestSummary list>
     abstract Get: contestId: int64 -> Task<ContestDetails option>
-    abstract Create: name: string * criteria: CriterionInput list * teams: TeamInput list * createdAt: DateTimeOffset -> Task<int64>
+    /// Creates the contest with its teams and stages; the first stage opens at `createdAt` with all teams.
+    abstract Create:
+        name: string * teams: TeamInput list * stages: StageInput list * createdAt: DateTimeOffset -> Task<int64>
     abstract Rename: contestId: int64 * name: string -> Task<unit>
     /// Replaces the teams: updates those with an id, inserts new ones, deletes missing ones. List order = pitch order.
+    /// The first stage's team list follows.
     abstract SaveTeams: contestId: int64 * teams: TeamInput list -> Task<unit>
-    /// Replaces the criteria like SaveTeams.
-    abstract SaveCriteria: contestId: int64 * criteria: CriterionInput list -> Task<unit>
-    abstract SetCurrentTeam: contestId: int64 * teamId: int64 option -> Task<unit>
-    abstract End: contestId: int64 * endedAt: DateTimeOffset -> Task<unit>
-    /// Deletes the contest with its teams, criteria, jurors, votes and pairings.
+    /// Deletes the contest with its teams, stages, criteria, jurors, votes and pairings.
     abstract Delete: contestId: int64 -> Task<unit>
+
+type IStageStore =
+    abstract Get: stageId: int64 -> Task<StageDetails option>
+    /// Open jury stages of open contests, for pairing devices.
+    abstract OpenJuryStages: unit -> Task<(Contest * Stage) list>
+    /// Replaces the criteria like IContestStore.SaveTeams.
+    abstract SaveCriteria: stageId: int64 * criteria: CriterionInput list -> Task<unit>
+    abstract SetCurrentTeam: stageId: int64 * teamId: int64 option -> Task<unit>
+    /// Closes the stage. If a next stage exists it opens with `advancing` as its teams; otherwise the contest ends.
+    abstract Close: stageId: int64 * advancing: int64 list * at: DateTimeOffset -> Task<unit>
 
 type IJurorStore =
     abstract Get: jurorId: int64 -> Task<Juror option>
@@ -25,11 +34,11 @@ type IJurorStore =
 
 /// Used by the authorization handler on every juror request.
 type IJurorSessionCheck =
-    /// True if the juror exists and their contest is open.
+    /// True if the juror exists and their stage is open.
     abstract IsActive: jurorId: int64 -> Task<bool>
 
 type IVoteStore =
-    abstract ForContest: contestId: int64 -> Task<Vote list>
+    abstract ForStage: stageId: int64 -> Task<Vote list>
     abstract ForJuror: jurorId: int64 -> Task<Vote list>
     abstract Save: vote: Vote * at: DateTimeOffset -> Task<unit>
 
@@ -44,9 +53,9 @@ type IPairingStore =
     /// False if the code already exists.
     abstract TryStart: deviceId: string * code: string * at: DateTimeOffset * notBefore: DateTimeOffset -> Task<bool>
     abstract IsPending: code: string * notBefore: DateTimeOffset -> Task<bool>
-    /// Creates a juror and links it to the pending code in one transaction. None if the code isn't pending.
+    /// Creates a juror in the stage and links it to the pending code in one transaction. None if the code isn't pending.
     abstract Redeem:
-        code: string * contestId: int64 * jurorName: string * at: DateTimeOffset * notBefore: DateTimeOffset ->
+        code: string * stageId: int64 * jurorName: string * at: DateTimeOffset * notBefore: DateTimeOffset ->
             Task<int64 option>
     abstract State: deviceId: string * notBefore: DateTimeOffset -> Task<PairingState>
     /// Removes the device's redeemed pairing once the device has received its juror cookie.
