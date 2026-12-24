@@ -4,6 +4,8 @@ import { api, errorMessage } from '../../api'
 import { fmt, fmtPercent } from '../../format'
 import type { Results } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
+import EntityIcon from '../../components/EntityIcon.vue'
+import NameTag from '../../components/NameTag.vue'
 
 const props = defineProps<{ id: string }>()
 
@@ -23,6 +25,23 @@ async function load() {
   }
 }
 onMounted(() => load().catch(() => {}))
+
+/** Marks the team that is pitching now (jury devices jump to it). Clicking the marked team again clears it. */
+async function setCurrentTeam(teamId: number) {
+  const r = results.value
+  if (!r) return
+  const previous = r.contest.currentTeamId
+  const next = previous === teamId ? null : teamId
+  r.contest.currentTeamId = next
+  error.value = ''
+  try {
+    await api.put(`/api/admin/contests/${props.id}/current-team`, { teamId: next })
+    await load()
+  } catch (e) {
+    r.contest.currentTeamId = previous
+    error.value = errorMessage(e)
+  }
+}
 
 const contest = computed(() => results.value?.contest)
 const cell = (jurorId: number, teamId: number) =>
@@ -81,9 +100,32 @@ function exportCsv() {
     </div>
     <p v-if="error" class="error">{{ error }}</p>
 
+    <section v-if="contest.isOpen && contest.teams.length" class="card">
+      <h2>Now pitching</h2>
+      <div class="pitching" role="group" aria-label="Now pitching">
+        <button
+          v-for="t in contest.teams"
+          :key="t.id"
+          type="button"
+          class="pitch"
+          :class="{ live: t.id === contest.currentTeamId }"
+          :aria-pressed="t.id === contest.currentTeamId"
+          :title="t.id === contest.currentTeamId ? 'Click again to clear' : 'Mark as pitching now'"
+          @click="setCurrentTeam(t.id)"
+        >
+          <NameTag kind="team" :name="t.title" />
+        </button>
+      </div>
+      <p class="muted small">Jury devices jump to the marked team. Click it again to clear the mark.</p>
+    </section>
+
     <div class="stats">
-      <div class="card stat"><span class="muted">Jury members</span><strong>{{ contest.jurors.length }}</strong></div>
-      <div class="card stat"><span class="muted">Teams</span><strong>{{ contest.teams.length }}</strong></div>
+      <div class="card stat">
+        <span class="muted"><EntityIcon kind="juror" /> Jury members</span><strong>{{ contest.jurors.length }}</strong>
+      </div>
+      <div class="card stat">
+        <span class="muted"><EntityIcon kind="team" /> Teams</span><strong>{{ contest.teams.length }}</strong>
+      </div>
       <div class="card stat" :class="{ warn: results.missingVotes > 0 }">
         <span class="muted">Missing votes</span><strong>{{ results.missingVotes }}</strong>
       </div>
@@ -97,7 +139,7 @@ function exportCsv() {
           <thead>
             <tr>
               <th class="num">#</th>
-              <th>Team</th>
+              <th><EntityIcon kind="team" /> Team</th>
               <th class="num">Points</th>
               <th class="num">%</th>
               <th v-for="c in contest.criteria" :key="c.id" class="num" :title="c.name">
@@ -110,8 +152,8 @@ function exportCsv() {
             <tr v-for="t in results.ranking" :key="t.teamId">
               <td class="num rank">{{ t.rank }}</td>
               <td>
-                <strong>{{ t.title }}</strong>
-                <div v-if="t.subtitle" class="muted small">{{ t.subtitle }}</div>
+                <NameTag kind="team" :name="t.title" />
+                <div v-if="t.subtitle" class="muted small subtitle">{{ t.subtitle }}</div>
               </td>
               <td class="num"><strong>{{ fmt(t.total) }}</strong></td>
               <td class="num">{{ fmtPercent(t.percent) }}</td>
@@ -135,13 +177,18 @@ function exportCsv() {
         <table>
           <thead>
             <tr>
-              <th>Jury member</th>
-              <th v-for="t in contest.teams" :key="t.id" class="num">{{ t.title }}</th>
+              <th class="corner">
+                <span class="axis-team"><EntityIcon kind="team" /> Team →</span>
+                <span><EntityIcon kind="juror" /> Jury ↓</span>
+              </th>
+              <th v-for="t in contest.teams" :key="t.id" class="num team-col">
+                <NameTag kind="team" :name="t.title" />
+              </th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="j in contest.jurors" :key="j.id">
-              <td>{{ j.name }}</td>
+              <td><NameTag kind="juror" :name="j.name" /></td>
               <td
                 v-for="t in contest.teams"
                 :key="t.id"
@@ -161,6 +208,7 @@ function exportCsv() {
     <section v-if="contest.teams.length && contest.jurors.length" class="card">
       <div class="row">
         <h2>Details</h2>
+        <EntityIcon kind="team" class="select-icon" />
         <select v-model="detailTeamId" aria-label="Team">
           <option v-for="t in contest.teams" :key="t.id" :value="t.id">{{ t.title }}</option>
         </select>
@@ -169,7 +217,7 @@ function exportCsv() {
         <table>
           <thead>
             <tr>
-              <th>Jury member</th>
+              <th aria-label="Jury"></th>
               <th v-for="c in contest.criteria" :key="c.id" class="num">
                 {{ c.name }} <span class="muted">({{ c.minScore }}–{{ c.maxScore }})</span>
               </th>
@@ -177,7 +225,7 @@ function exportCsv() {
           </thead>
           <tbody>
             <tr v-for="j in contest.jurors" :key="j.id">
-              <td>{{ j.name }}</td>
+              <td><NameTag kind="juror" :name="j.name" /></td>
               <td
                 v-for="c in contest.criteria"
                 :key="c.id"
@@ -217,6 +265,48 @@ function exportCsv() {
   gap: 0.5rem;
   align-items: center;
   margin-bottom: 1rem;
+}
+/* Matrix: which axis is which */
+.corner {
+  vertical-align: bottom;
+}
+.corner span {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+.corner .axis-team {
+  text-align: right;
+}
+.team-col {
+  background: var(--accent-soft);
+  vertical-align: bottom;
+}
+.subtitle {
+  padding-left: 1.4em; /* aligned with the team name, after the icon */
+}
+.row .select-icon {
+  margin-right: -0.5rem;
+}
+.row select {
+  width: auto;
+}
+.pitching {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.pitch {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.pitch.live,
+.pitch.live:hover:not(:disabled) {
+  background: var(--live);
+  border-color: var(--live);
+  color: var(--live-text);
+  font-weight: 600;
 }
 .stats {
   display: grid;

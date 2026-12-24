@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { api, errorMessage } from '../../api'
 import { fmtDate } from '../../format'
 import type { Contest, CriterionInput, TeamInput } from '../../types'
+import EntityIcon from '../../components/EntityIcon.vue'
+import NameTag from '../../components/NameTag.vue'
 
 const props = defineProps<{ id: string }>()
 
@@ -52,8 +54,6 @@ const base = computed(() => `/api/admin/contests/${props.id}`)
 const saveName = () => run(() => api.put(`${base.value}/name`, { name: name.value }), 'Name saved.')
 const saveTeams = () => run(() => api.put(`${base.value}/teams`, { teams: teams.value }), 'Teams saved.')
 const saveCriteria = () => run(() => api.put(`${base.value}/criteria`, { criteria: criteria.value }), 'Criteria saved.')
-const setCurrentTeam = (teamId: number | null) =>
-  run(() => api.put(`${base.value}/current-team`, { teamId }), teamId ? 'Now pitching updated.' : 'Now pitching cleared.')
 const renameJuror = (jurorId: number) =>
   run(() => api.put(`${base.value}/jurors/${jurorId}/name`, { name: jurorNames.value[jurorId] }), 'Jury member renamed.')
 
@@ -121,20 +121,10 @@ watch(() => props.id, load, { immediate: true })
         <input v-model="name" maxlength="200" required aria-label="Contest name" />
         <button :disabled="name === contest.name">Save name</button>
       </form>
-      <label v-if="contest.teams.length" class="row now">
-        <span>Now pitching</span>
-        <select
-          :value="contest.currentTeamId ?? ''"
-          @change="setCurrentTeam(($event.target as HTMLSelectElement).value ? Number(($event.target as HTMLSelectElement).value) : null)"
-        >
-          <option value="">– none –</option>
-          <option v-for="t in contest.teams" :key="t.id" :value="t.id">{{ t.title }}</option>
-        </select>
-      </label>
     </section>
 
     <section class="card">
-      <h2>Teams <span class="muted">({{ contest.teams.length }})</span></h2>
+      <h2><EntityIcon kind="team" /> Teams <span class="muted">({{ contest.teams.length }})</span></h2>
       <p v-if="editable && contest.structureLocked" class="muted">Teams are fixed because jury members have been added.</p>
       <p v-if="structureEditable && !teams.length" class="muted">Add the teams in pitch order.</p>
       <ol class="editor">
@@ -145,7 +135,7 @@ watch(() => props.id, load, { immediate: true })
             <input v-model="t.subtitle" placeholder="Subtitle (e.g. team members)" maxlength="300" />
           </template>
           <template v-else>
-            <strong class="text">{{ t.title }}</strong>
+            <NameTag kind="team" :name="t.title" class="text" />
             <span class="text muted">{{ t.subtitle }}</span>
           </template>
           <span v-if="structureEditable" class="row-actions">
@@ -207,7 +197,7 @@ watch(() => props.id, load, { immediate: true })
     </section>
 
     <section class="card">
-      <h2>Jury <span class="muted">({{ contest.jurors.length }})</span></h2>
+      <h2><EntityIcon kind="juror" /> Jury <span class="muted">({{ contest.jurors.length }})</span></h2>
       <p v-if="!contest.jurors.length" class="muted">
         No jury members yet.
         <template v-if="contest.isOpen">Use “Add juror (scan)” to scan the code shown on a juror’s device.</template>
@@ -215,11 +205,14 @@ watch(() => props.id, load, { immediate: true })
       <ul class="jurors">
         <li v-for="j in contest.jurors" :key="j.id" :class="{ editable }">
           <template v-if="editable">
-            <input v-model="jurorNames[j.id]" maxlength="100" :aria-label="`Name of ${j.name}`" />
+            <span class="name-input">
+              <EntityIcon kind="juror" />
+              <input v-model="jurorNames[j.id]" maxlength="100" :aria-label="`Name of ${j.name}`" />
+            </span>
             <button type="button" :disabled="jurorNames[j.id] === j.name" @click="renameJuror(j.id)">Rename</button>
             <button type="button" class="danger" @click="removeJuror(j.id, j.name)">Remove</button>
           </template>
-          <span v-else>{{ j.name }}</span>
+          <NameTag v-else kind="juror" :name="j.name" />
           <span class="muted small joined">joined {{ fmtDate(j.createdAt) }}</span>
         </li>
       </ul>
@@ -252,9 +245,6 @@ watch(() => props.id, load, { immediate: true })
 .row input {
   flex: 1;
   min-width: 12rem;
-}
-.now {
-  margin-top: 0.75rem;
 }
 .editor {
   list-style: none;
@@ -334,8 +324,12 @@ watch(() => props.id, load, { immediate: true })
   white-space: nowrap;
 }
 /* Narrow screens: name input on its own line, buttons and "joined" below. */
-.jurors li.editable input {
+.jurors li.editable .name-input {
   flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
 }
 /* Wide screens: name input, Rename, Remove and "joined" in one row, aligned across jurors. */
 @media (min-width: 40rem) {

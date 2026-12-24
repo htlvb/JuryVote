@@ -5,6 +5,8 @@ import { fmt, range } from '../../format'
 import type { Ballot, Criterion } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
 import logo from '../../assets/logo.svg'
+import EntityIcon from '../../components/EntityIcon.vue'
+import NameTag from '../../components/NameTag.vue'
 
 const props = defineProps<{ initial: Ballot }>()
 const emit = defineEmits<{ ended: [] }>()
@@ -98,7 +100,7 @@ function go(offset: number) {
       <img :src="logo" alt="" class="logo" />
       <div class="who">
         <strong>{{ ballot.contestName }}</strong>
-        <span class="muted">{{ ballot.jurorName }}</span>
+        <NameTag kind="juror" :name="ballot.jurorName" class="muted" />
       </div>
       <PollTimer :interval-ms="10000" :action="poll" />
     </header>
@@ -123,8 +125,8 @@ function go(offset: number) {
     <article v-else class="team">
       <div class="team-head">
         <div>
-          <h1>{{ team.title }}</h1>
-          <p v-if="team.subtitle" class="muted">{{ team.subtitle }}</p>
+          <h1><EntityIcon kind="team" /> {{ team.title }}</h1>
+          <p v-if="team.subtitle" class="muted subtitle">{{ team.subtitle }}</p>
         </div>
         <span v-if="team.id === ballot.currentTeamId" class="badge live-badge">Now pitching</span>
       </div>
@@ -250,6 +252,9 @@ function go(offset: number) {
 .team-head h1 {
   margin: 0;
   font-size: 1.6rem;
+}
+.team-head .subtitle {
+  padding-left: 2.1rem; /* aligned with the team name, after the icon */
 }
 .team-head p {
   margin: 0.2rem 0 0;

@@ -5,6 +5,7 @@ import QrScanner from 'qr-scanner'
 import { api, ApiError, errorMessage } from '../../api'
 import { fmtCode } from '../../format'
 import type { ContestSummary } from '../../types'
+import EntityIcon from '../../components/EntityIcon.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -172,7 +173,7 @@ onBeforeUnmount(() => scanner?.destroy())
         </select>
       </label>
       <label>
-        Name of the jury member
+        <span><EntityIcon kind="juror" /> Name of the jury member</span>
         <input id="juror-name" v-model="name" maxlength="100" required autocomplete="off" />
       </label>
       <div class="row">

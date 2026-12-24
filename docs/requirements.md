@@ -55,8 +55,9 @@ Several contests can run in parallel.
 ## Admin UI
 
 - Sign-in through Keycloak (OIDC). Requires the role `juryvote-admin` (realm role or client role).
-- Contests: list (open / archived), create, rename, edit teams and criteria, set "now pitching", end, duplicate.
+- Contests: list (open / archived), create, rename, edit teams and criteria, end, duplicate, delete.
 - Jurors: list, rename, remove (removes their votes).
+- Results page of an open contest: "now pitching" as one button per team; clicking the marked team again clears it.
 - Results (polls every 5 s while open): ranking, juror × team matrix with missing votes, per-team criterion
   details, CSV export.
 - Presentation (ended contests only): one slide per team, from last rank to first, only one team visible at a time,

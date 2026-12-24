@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { api, errorMessage } from '../../api'
 import { fmtDate } from '../../format'
 import type { ContestSummary } from '../../types'
+import EntityIcon from '../../components/EntityIcon.vue'
 
 const router = useRouter()
 const contests = ref<ContestSummary[]>([])
@@ -74,7 +75,10 @@ onMounted(load)
   <div class="list">
     <div v-for="c in open" :key="c.id" class="card item">
       <RouterLink :to="`/admin/contests/${c.id}`" class="title">{{ c.name }}</RouterLink>
-      <span class="muted">{{ c.teamCount }} teams · {{ c.jurorCount }} jurors · created {{ fmtDate(c.createdAt) }}</span>
+      <span class="muted">
+        <EntityIcon kind="team" /> {{ c.teamCount }} teams · <EntityIcon kind="juror" /> {{ c.jurorCount }} jurors · created
+        {{ fmtDate(c.createdAt) }}
+      </span>
       <span class="actions">
         <RouterLink :to="`/admin/contests/${c.id}/results`">Results</RouterLink>
         <button type="button" class="link" @click="duplicate(c)">Duplicate</button>
@@ -88,7 +92,10 @@ onMounted(load)
   <div class="list">
     <div v-for="c in ended" :key="c.id" class="card item">
       <RouterLink :to="`/admin/contests/${c.id}`" class="title">{{ c.name }}</RouterLink>
-      <span class="muted">{{ c.teamCount }} teams · {{ c.jurorCount }} jurors · ended {{ fmtDate(c.endedAt) }}</span>
+      <span class="muted">
+        <EntityIcon kind="team" /> {{ c.teamCount }} teams · <EntityIcon kind="juror" /> {{ c.jurorCount }} jurors · ended
+        {{ fmtDate(c.endedAt) }}
+      </span>
       <span class="actions">
         <RouterLink :to="`/admin/contests/${c.id}/results`">Results</RouterLink>
         <RouterLink :to="`/admin/contests/${c.id}/presentation`">Presentation</RouterLink>
