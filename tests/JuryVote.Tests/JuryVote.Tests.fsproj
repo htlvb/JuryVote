@@ -14,6 +14,7 @@
     <Compile Include="VotingServiceTests.fs" />
     <Compile Include="PairingServiceTests.fs" />
     <Compile Include="AuthTests.fs" />
+    <Compile Include="ChaosTests.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>
 

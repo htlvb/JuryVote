@@ -26,12 +26,18 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   const headers: Record<string, string> = { 'X-JuryVote': '1' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
 
-  const res = await fetch(url, {
-    method,
-    headers,
-    credentials: 'same-origin',
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    // Connection refused or dropped: status 0, so it is never mistaken for a session error.
+    throw new ApiError(0, 'Network error: the server could not be reached.')
+  }
 
   if (res.status === 401 && url.startsWith('/api/admin')) return redirectToLogin()
 

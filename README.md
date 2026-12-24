@@ -44,6 +44,24 @@ Tests: `dotnet test` (or `dotnet run --project tests/JuryVote.Tests` for Expecto
 Add a new script `src/JuryVote.Data/Sql/NNNN_description.sql` with the next number. Never edit a script that has
 already been applied. Scripts are applied in order at startup and recorded in `schema_version`.
 
+### Chaos engineering
+
+In the Development environment, `/api` requests are randomly disturbed to test how the app copes with a bad
+network and a flaky server (see `src/JuryVote.Api/Chaos.fs`). Settings are in `appsettings.Development.json`
+under `Chaos` and are read on every request, so changes apply without a restart:
+
+| Setting | Meaning |
+|---|---|
+| `Enabled` | `false` turns it off |
+| `DelayRate`, `MinDelayMs`, `MaxDelayMs` | share of requests delayed, and by how long |
+| `ErrorRate` | share answered with 500/503 instead of being processed |
+| `AbortRate` | share whose connection is dropped before processing |
+| `LostResponseRate` | share that is processed (e.g. the vote is saved) but whose response is dropped |
+| `ExcludedPaths` | path prefixes below `/api` that are never touched, e.g. `"/api/jury/pairing"` |
+
+Injected faults are logged with the `JuryVote.Chaos` category; delayed responses carry an `X-Chaos-Delay` header.
+It is never active outside Development.
+
 ## Configuration
 
 | Key | Meaning |

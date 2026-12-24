@@ -18,6 +18,7 @@ open Microsoft.AspNetCore.Routing
 open Microsoft.Extensions.Configuration
 open Microsoft.Extensions.DependencyInjection
 open Microsoft.Extensions.Hosting
+open Microsoft.Extensions.Logging
 open JuryVote.Core
 open JuryVote.Data
 open JuryVote.Api.Auth
@@ -279,6 +280,15 @@ let main args =
     app.UseAuthentication() |> ignore
     app.UseAuthorization() |> ignore
     app.Use(Func<HttpContext, RequestDelegate, Task>(requireCsrfHeader)) |> ignore
+
+    // Development only: random delays, errors and dropped connections on /api (see Chaos.fs, "Chaos" settings).
+    if app.Environment.IsDevelopment() then
+        let logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger "JuryVote.Chaos"
+
+        if (Chaos.Settings.Read config).Enabled then
+            logger.LogWarning "Chaos engineering is enabled: /api requests are randomly delayed and failed (Chaos:Enabled)."
+
+        app.Use(Func<HttpContext, RequestDelegate, Task>(Chaos.middleware config logger Random.Shared)) |> ignore
     app.MapControllers() |> ignore
 
     (app :> IEndpointRouteBuilder)
