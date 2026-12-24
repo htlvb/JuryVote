@@ -2,6 +2,7 @@
 import { ref, watchEffect } from 'vue'
 import QRCode from 'qrcode'
 import { api } from '../../api'
+import logo from '../../assets/logo.svg'
 import { fmtCode } from '../../format'
 import type { PairingStatus } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
@@ -9,7 +10,7 @@ import PollTimer from '../../components/PollTimer.vue'
 const props = defineProps<{ code: string }>()
 const emit = defineEmits<{
   paired: []
-  /** The device has no pairing any more (e.g. cookie lost): request a new code. */
+  /** The device has no pairing any more (e.g. cookie lost or code expired): request a new code. */
   restart: []
   /** Another tab of this device requested a newer code. */
   code: [code: string]
@@ -28,36 +29,54 @@ async function poll() {
   else if (result.status === 'none') emit('restart')
   else if (result.code !== props.code) emit('code', result.code)
 }
+
 </script>
 
 <template>
   <section class="pairing">
-    <header>
+    <header class="bar">
+      <img :src="logo" alt="" class="logo" />
       <h1>JuryVote</h1>
-      <PollTimer :interval-ms="2000" :action="poll" />
     </header>
-    <p class="muted">Show this code to the organizer to join the jury.</p>
-    <div class="qr" v-html="qrSvg" />
-    <p class="code">{{ fmtCode(code) }}</p>
+
+    <div class="content">
+      <p class="muted">Show this code to the organizer to join the jury.</p>
+      <div class="qr" v-html="qrSvg" />
+      <p class="code">{{ fmtCode(code) }}</p>
+    </div>
+    <!-- 2 s interval: polls without an indicator (see PollTimer) -->
+    <PollTimer :interval-ms="2000" :action="poll" />
   </section>
 </template>
 
 <style scoped>
 .pairing {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  padding-top: calc(0.75rem + env(safe-area-inset-top));
+  background: var(--header);
+  color: var(--header-text);
+}
+.bar .logo {
+  height: 2rem;
+}
+h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+.content {
   margin: auto;
   padding: 1.5rem;
   width: 100%;
   max-width: 26rem;
   text-align: center;
-}
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-h1 {
-  margin: 0;
-  font-size: 1.4rem;
 }
 .qr {
   background: #fff;

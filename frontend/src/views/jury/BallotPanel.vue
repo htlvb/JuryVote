@@ -4,6 +4,7 @@ import { api, ApiError, isSessionError } from '../../api'
 import { fmt, range } from '../../format'
 import type { Ballot, Criterion } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
+import logo from '../../assets/logo.svg'
 
 const props = defineProps<{ initial: Ballot }>()
 const emit = defineEmits<{ ended: [] }>()
@@ -94,6 +95,7 @@ function go(offset: number) {
 <template>
   <section class="ballot">
     <header class="bar">
+      <img :src="logo" alt="" class="logo" />
       <div class="who">
         <strong>{{ ballot.contestName }}</strong>
         <span class="muted">{{ ballot.jurorName }}</span>
@@ -182,14 +184,23 @@ function go(offset: number) {
   align-items: center;
   gap: 0.75rem;
   padding: 0.6rem 1rem;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
+  background: var(--header);
+  color: var(--header-text);
+}
+.bar .logo {
+  height: 1.6rem;
+  flex: none;
 }
 .who {
+  flex: 1;
   display: flex;
   flex-direction: column;
   line-height: 1.2;
   min-width: 0;
+}
+.who .muted {
+  color: inherit;
+  opacity: 0.75;
 }
 .who strong {
   overflow: hidden;
@@ -245,7 +256,7 @@ function go(offset: number) {
 }
 .live-badge {
   background: var(--live);
-  color: #fff;
+  color: var(--live-text);
 }
 .criterion {
   background: var(--surface);

@@ -65,6 +65,7 @@ Several contests can run in parallel.
 ## Polling
 
 Every polling screen shows a countdown. Clicking it refreshes immediately and restarts the countdown.
+Rule: intervals below 5 seconds poll in the background without a countdown (currently the jury pairing screen, 2 s).
 
 ## Technical
 

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, errorMessage } from '../../api'
 import { fmt, fmtPercent } from '../../format'
 import type { Presentation } from '../../types'
+import logo from '../../assets/logo.svg'
 
 const props = defineProps<{ id: string }>()
 
@@ -59,10 +60,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </div>
 
     <template v-else-if="presentation">
-      <p v-if="slide" class="caption">{{ presentation.contestName }}</p>
+      <header v-if="slide" class="top">
+        <img :src="logo" alt="" class="top-logo" />
+        <p class="caption">{{ presentation.contestName }}</p>
+      </header>
 
       <Transition name="fade" mode="out-in">
         <div v-if="!slide" key="title" class="slide" @click="next">
+          <img :src="logo" alt="" class="title-logo" />
           <p class="eyebrow">Results</p>
           <h1 class="contest">{{ presentation.contestName }}</h1>
           <p class="hint">Click or press → to start</p>
@@ -99,7 +104,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   display: flex;
   flex-direction: column;
   overflow: auto;
-  background: radial-gradient(ellipse at top, #2b3a67, #10162b 70%);
+  background: radial-gradient(ellipse at top, #2a5aa6, #183f7c 55%, #0c2142);
   color: #f4f6fb;
   user-select: none;
   cursor: pointer;
@@ -153,10 +158,28 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   color: #ffd166;
   text-shadow: 0 0 40px rgba(255, 209, 102, 0.35);
 }
-.caption {
+/* Logo left, contest name centred: the empty third column balances the logo. */
+.top {
   flex: none;
-  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: center;
+  gap: 1.5rem;
   padding: 1.5rem 2rem 0;
+}
+.top-logo {
+  height: 3rem;
+  width: auto;
+  justify-self: start;
+}
+.title-logo {
+  display: block;
+  height: 8rem;
+  width: auto;
+  margin: 0 auto 3rem;
+}
+.caption {
+  margin: 0;
   text-align: center;
   font-size: 1.75rem;
   font-weight: 600;

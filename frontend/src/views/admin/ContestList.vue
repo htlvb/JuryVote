@@ -123,6 +123,7 @@ onMounted(load)
 }
 .link.danger {
   color: var(--danger);
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 .actions {
   margin-left: auto;

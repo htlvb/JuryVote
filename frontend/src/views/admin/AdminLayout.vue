@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, ApiError, errorMessage } from '../../api'
+import logo from '../../assets/logo.svg'
 
 const name = ref<string | null>(null)
 const error = ref('')
@@ -19,7 +20,10 @@ onMounted(async () => {
 <template>
   <div class="admin">
     <header class="topbar">
-      <RouterLink to="/admin" class="brand">JuryVote <span class="muted">Admin</span></RouterLink>
+      <RouterLink to="/admin" class="brand">
+        <img :src="logo" alt="" class="logo" />
+        <span>JuryVote <span class="muted">Admin</span></span>
+      </RouterLink>
       <nav>
         <RouterLink to="/admin">Contests</RouterLink>
         <RouterLink to="/admin/pair">Scan juror</RouterLink>
@@ -57,7 +61,16 @@ onMounted(async () => {
   color: inherit;
   text-decoration: none;
 }
+/* Same small caps as the headings */
+.brand,
+nav a {
+  font-variant-caps: small-caps;
+  letter-spacing: 0.02em;
+}
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   font-weight: 700;
   font-size: 1.1rem;
 }
@@ -76,6 +89,7 @@ nav a {
 nav a.router-link-exact-active {
   opacity: 1;
   text-decoration: underline;
+  text-decoration-color: currentColor;
   text-underline-offset: 4px;
 }
 .user {

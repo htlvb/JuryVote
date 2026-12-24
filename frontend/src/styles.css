@@ -1,21 +1,28 @@
 :root {
-  --bg: #f6f7fb;
+  /* Palette derived from the brand colour #183f7c (hsl 217°, 68%, 29%); text pairings meet WCAG AA (≥ 4.5:1). */
+  --brand: #183f7c;
+  --bg: #f5f7fa;
   --surface: #ffffff;
-  --text: #1b2233;
-  --muted: #667085;
-  --border: #d9dde7;
-  --accent: #3355d1;
+  --text: #121e30;
+  --muted: #58677e;
+  --border: #d2d9e4;
+  --accent: #183f7c;
+  --accent-hover: #132f5e;
+  --accent-soft: #e7eef8;
   --accent-text: #ffffff;
-  --header: #1f2a44;
+  --link-underline: rgba(24, 63, 124, 0.45);
+  --header: var(--brand);
   --header-text: #ffffff;
-  --ok: #1f9d55;
-  --live: #e0457b;
-  --danger: #c62828;
-  --warn: #b26a00;
-  --warn-bg: #fff4e0;
-  --notice-bg: #e7f6ec;
+  --ok: #1f7a45;
+  /* "Now pitching": complementary orange */
+  --live: #a55c0d;
+  --live-text: #ffffff;
+  --danger: #bd3228;
+  --warn: #9b5e08;
+  --warn-bg: #fff3db;
+  --notice-bg: #e1f4e9;
   --radius: 10px;
-  --shadow: 0 1px 3px rgba(16, 24, 40, 0.12);
+  --shadow: 0 1px 3px rgba(18, 30, 48, 0.12);
   color-scheme: light dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.45;
@@ -26,17 +33,23 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #12151d;
-    --surface: #1b1f2a;
-    --text: #e8ebf2;
-    --muted: #98a2b3;
-    --border: #2e3442;
-    --accent: #6d8cff;
-    --accent-text: #0b1020;
-    --header: #0b0e15;
-    --warn: #f0b35a;
-    --warn-bg: #3a2c12;
-    --notice-bg: #143323;
+    --bg: #0b121e;
+    --surface: #121c2b;
+    --text: #e4e9f1;
+    --muted: #99a5b8;
+    --border: #273449;
+    --accent: #81a7e4;
+    --accent-hover: #a0beee;
+    --accent-soft: #192943;
+    --accent-text: #0b121e;
+    --link-underline: rgba(129, 167, 228, 0.55);
+    --ok: #53c683;
+    --live: #f59c3d;
+    --live-text: #0b121e;
+    --danger: #ee6c63;
+    --warn: #f0b44c;
+    --warn-bg: #3d2e14;
+    --notice-bg: #193424;
     --shadow: none;
   }
 }
@@ -47,6 +60,14 @@
 body {
   margin: 0;
 }
+/* Titles in small caps. System fonts usually have no real small caps, so the browser scales capitals;
+   a little letter spacing keeps them readable. */
+h1,
+h2,
+h3 {
+  font-variant-caps: small-caps;
+  letter-spacing: 0.02em;
+}
 h1 {
   font-size: 1.6rem;
   margin: 0 0 0.75rem;
@@ -55,8 +76,19 @@ h2 {
   font-size: 1.15rem;
   margin: 0 0 0.75rem;
 }
-a {
-  color: var(--accent);
+/* Links: neutral text with a brand-tinted underline, so the page doesn't drown in blue.
+   Buttons, the selected state and the headers carry the brand colour. */
+a,
+button.link {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--link-underline);
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.22em;
+}
+a:hover,
+button.link:hover {
+  text-decoration-color: currentColor;
 }
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -96,6 +128,17 @@ button.primary,
   border-color: var(--accent);
   color: var(--accent-text);
 }
+button.primary:hover:not(:disabled),
+.button.primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+/* The logo is white: only place it on the brand colour. */
+.logo {
+  display: block;
+  height: 2rem;
+  width: auto;
+}
 button.danger {
   color: var(--danger);
 }
@@ -103,8 +146,6 @@ button.link {
   border: none;
   background: none;
   padding: 0;
-  color: var(--accent);
-  text-decoration: underline;
 }
 input,
 select,

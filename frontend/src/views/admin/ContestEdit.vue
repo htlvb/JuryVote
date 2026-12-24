@@ -213,14 +213,14 @@ watch(() => props.id, load, { immediate: true })
         <template v-if="contest.isOpen">Use “Add juror (scan)” to scan the code shown on a juror’s device.</template>
       </p>
       <ul class="jurors">
-        <li v-for="j in contest.jurors" :key="j.id">
+        <li v-for="j in contest.jurors" :key="j.id" :class="{ editable }">
           <template v-if="editable">
             <input v-model="jurorNames[j.id]" maxlength="100" :aria-label="`Name of ${j.name}`" />
             <button type="button" :disabled="jurorNames[j.id] === j.name" @click="renameJuror(j.id)">Rename</button>
             <button type="button" class="danger" @click="removeJuror(j.id, j.name)">Remove</button>
           </template>
           <span v-else>{{ j.name }}</span>
-          <span class="muted small">joined {{ fmtDate(j.createdAt) }}</span>
+          <span class="muted small joined">joined {{ fmtDate(j.createdAt) }}</span>
         </li>
       </ul>
     </section>
@@ -329,6 +329,20 @@ watch(() => props.id, load, { immediate: true })
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+.joined {
+  white-space: nowrap;
+}
+/* Narrow screens: name input on its own line, buttons and "joined" below. */
+.jurors li.editable input {
+  flex: 1 1 100%;
+}
+/* Wide screens: name input, Rename, Remove and "joined" in one row, aligned across jurors. */
+@media (min-width: 40rem) {
+  .jurors li.editable {
+    display: grid;
+    grid-template-columns: minmax(0, 22rem) auto auto 1fr;
+  }
 }
 .small {
   font-size: 0.85rem;

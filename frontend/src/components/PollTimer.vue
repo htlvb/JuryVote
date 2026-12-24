@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 /**
  * Runs `action` every `intervalMs` and shows the countdown.
  * Clicking it runs the action immediately and restarts the countdown.
+ * Rule: intervals below 5 seconds poll in the background without an indicator.
  */
 const props = withDefaults(
   defineProps<{
@@ -13,6 +14,9 @@ const props = withDefaults(
   }>(),
   { immediate: false },
 )
+
+const MIN_VISIBLE_INTERVAL_MS = 5000
+const visible = props.intervalMs >= MIN_VISIBLE_INTERVAL_MS
 
 const remaining = ref(props.intervalMs)
 const running = ref(false)
@@ -56,7 +60,7 @@ const circumference = 2 * Math.PI * 8
 </script>
 
 <template>
-  <button type="button" class="poll-timer" :class="{ running }" title="Refresh now" @click="trigger">
+  <button v-if="visible" type="button" class="poll-timer" :class="{ running }" title="Refresh now" @click="trigger">
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
       <circle cx="10" cy="10" r="8" class="track" />
       <circle
