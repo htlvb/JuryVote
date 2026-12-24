@@ -60,7 +60,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </div>
 
     <template v-else-if="presentation">
-      <header v-if="slide" class="top">
+      <!-- Always rendered (only hidden on the title slide) so the slides don't jump when it appears. -->
+      <header class="top" :class="{ hidden: !slide }" :aria-hidden="!slide">
         <img :src="logo" alt="" class="top-logo" />
         <p class="caption">{{ presentation.contestName }}</p>
       </header>
@@ -166,6 +167,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   align-items: center;
   gap: 1.5rem;
   padding: 1.5rem 2rem 0;
+}
+.top {
+  transition:
+    opacity 0.3s ease,
+    visibility 0.3s;
+}
+.top.hidden {
+  opacity: 0;
+  visibility: hidden;
 }
 .top-logo {
   height: 3rem;
