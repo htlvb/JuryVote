@@ -20,6 +20,9 @@ const props = defineProps<{
 const emit = defineEmits<{ joined: [] }>()
 
 const link = ref<JoinLink | null>(null)
+/** A failed refresh: the QR code gets a red outline (the next poll retries). */
+const failed = ref('')
+/** The stage takes no devices (closed, or a jury stage without teams or criteria) or is gone: no link, a message. */
 const error = ref('')
 const notice = ref('')
 const stopped = ref(false)
@@ -37,14 +40,14 @@ async function poll() {
       emit('joined')
     }
     link.value = next
-    error.value = ''
+    failed.value = ''
   } catch (e) {
-    error.value = errorMessage(e)
     // The stage has closed or a jury stage lacks teams or criteria (409), or it is gone (404): no link for now.
     if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
+      error.value = errorMessage(e)
       stopped.value = true
       link.value = null
-    }
+    } else failed.value = errorMessage(e)
   }
 }
 
@@ -56,12 +59,14 @@ onBeforeUnmount(() => {
 <template>
   <div class="join-link">
     <p v-if="error" class="error">{{ error }}</p>
-    <template v-if="link">
-      <!-- Keeps the screen on while shown. -->
-      <QrCode class="qr" :value="url(link.token)" />
-      <p v-if="notice" class="notice">{{ notice }}</p>
+    <template v-else>
+      <!-- Keeps the screen on while shown. Until the first link arrives, an empty square keeps its place. -->
+      <QrCode v-if="link" class="qr" :class="{ failed }" :value="url(link.token)" :title="failed || undefined" />
+      <div v-else class="qr placeholder" :class="{ failed }" :title="failed || undefined" />
+      <!-- Its line is always there (invisible until a device joins), so nothing moves when it appears. -->
+      <p class="notice" :class="{ hidden: !notice }" :aria-hidden="!notice">{{ notice || joinedNotice }}</p>
       <p v-if="showCount" class="muted small">
-        In den letzten 24 Stunden verbunden: {{ link.devices }} {{ link.devices === 1 ? 'Gerät' : 'Geräte' }}
+        In den letzten 24 Stunden verbunden: {{ link?.devices ?? 0 }} {{ link?.devices === 1 ? 'Gerät' : 'Geräte' }}
       </p>
       <p v-if="onLocalhost" class="warning small">
         Diese Seite läuft auf „{{ hostname }}“: Andere Geräte erreichen diese Adresse nicht. Öffne die Verwaltung
@@ -85,6 +90,25 @@ onBeforeUnmount(() => {
 }
 .qr {
   width: min(100%, 260px);
+  /* An outline takes no space: a failed refresh changes nothing else on the page. */
+  outline: 3px solid transparent;
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+.qr.failed {
+  outline-color: var(--danger);
+}
+.placeholder {
+  aspect-ratio: 1;
+  background: var(--border);
+  opacity: 0.4;
+}
+.placeholder.failed {
+  opacity: 1;
+  background: var(--danger-bg);
+}
+.notice.hidden {
+  visibility: hidden;
 }
 .warning {
   color: var(--warn);

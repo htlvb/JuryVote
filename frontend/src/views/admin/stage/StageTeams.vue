@@ -4,6 +4,7 @@ import { api, errorMessage } from '../../../api'
 import EntityIcon from '../../../components/EntityIcon.vue'
 import NameTag from '../../../components/NameTag.vue'
 import { useStage } from './context'
+import SectionMessages from './SectionMessages.vue'
 
 /** Teams of an opened later stage: until someone scores or votes, a team can be added (wildcard) or removed. */
 defineProps<{
@@ -11,7 +12,9 @@ defineProps<{
   activity: string
 }>()
 
-const { stage, base, error, notice, load } = useStage()
+const { stage, base, load } = useStage()
+// Outcome inside this card, not below the page header.
+const error = ref('')
 
 const editable = computed(() => {
   const s = stage.value
@@ -28,7 +31,6 @@ async function save() {
   if (!selection.value.length) return
   saving.value = true
   error.value = ''
-  notice.value = ''
   try {
     await api.put(`${base.value}/teams`, { teamIds: selection.value })
   } catch (e) {
@@ -68,6 +70,7 @@ async function save() {
         </label>
       </li>
     </ul>
+    <SectionMessages :error="error" notice="" />
     <p class="muted small">Änderungen werden sofort gespeichert. Eine Phase behält mindestens ein Team.</p>
   </section>
 </template>

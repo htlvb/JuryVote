@@ -5,13 +5,15 @@ import { fmtDate } from '../../../format'
 import EntityIcon from '../../../components/EntityIcon.vue'
 import NameTag from '../../../components/NameTag.vue'
 import JoinLinkPanel from '../../../components/JoinLinkPanel.vue'
-import { useStage } from './context'
+import { useSectionMessages, useStage } from './context'
+import SectionMessages from './SectionMessages.vue'
 
 /**
  * The jury: jury members join by scanning a one-time QR code shown here, get a default name ("Jurymitglied 1") and
  * can be renamed and removed. Names are only shown here, not on their devices.
  */
-const { stage, base, run, load, isCurrent } = useStage()
+const { stage, base, load, isCurrent } = useStage()
+const { run, error, notice } = useSectionMessages()
 const connecting = ref(false)
 watch(isCurrent, (current) => {
   if (!current) connecting.value = false
@@ -72,13 +74,11 @@ function remove(jurorId: number, jurorName: string) {
         <span class="muted small joined">beigetreten am {{ fmtDate(j.createdAt) }}</span>
       </li>
     </ul>
+    <SectionMessages :error="error" :notice="notice" />
     <!-- New jurors are appended to the list, so the QR code opens right below it. -->
     <!-- v-if: the link exists only while shown; hiding the QR code invalidates it. -->
     <div v-if="connecting && isCurrent" class="join-panel">
-      <p class="muted small">
-        Wer diesen QR-Code scannt, kann sofort bewerten und erscheint oben als „Jurymitglied …“. Den Namen kannst du
-        ändern; er ist nur hier sichtbar. Jeder QR-Code verbindet ein Gerät, danach erscheint ein neuer.
-      </p>
+      <p class="muted small">Scanne den QR-Code mit dem Gerät des Jurymitglieds.</p>
       <JoinLinkPanel
         :stage-id="stage.id"
         joined-notice="Jurymitglied verbunden. Der neue QR-Code verbindet das nächste."

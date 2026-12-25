@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { api, errorMessage } from '../../../api'
 import NameTag from '../../../components/NameTag.vue'
 import { useStage } from './context'
+import SectionMessages from './SectionMessages.vue'
 
 /** Marks the team that is pitching now. Clicking the marked team again clears the mark. */
 defineProps<{
@@ -9,7 +11,9 @@ defineProps<{
   hint: string
 }>()
 
-const { stage, results, base, error, load, isCurrent } = useStage()
+const { stage, results, base, load, isCurrent } = useStage()
+// Outcome inside this card, not below the page header.
+const error = ref('')
 
 async function setCurrentTeam(teamId: number) {
   const r = results.value
@@ -45,6 +49,7 @@ async function setCurrentTeam(teamId: number) {
         <NameTag kind="team" :name="t.title" />
       </button>
     </div>
+    <SectionMessages :error="error" notice="" />
     <p class="muted small">{{ hint }} Ein weiterer Klick hebt die Markierung auf.</p>
   </section>
 </template>

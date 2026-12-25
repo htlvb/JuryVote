@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { api } from '../../../api'
 import { fmt, fmtDate } from '../../../format'
 import type { Advancement, Stage } from '../../../types'
-import { useEditorCopy, useStage } from './context'
+import { useEditorCopy, useSectionMessages, useStage } from './context'
+import SectionMessages from './SectionMessages.vue'
 
 /** Name, result visibility (public stages), who advances, closing time and ranking weights. The kind is fixed. */
 const props = defineProps<{
@@ -14,7 +15,8 @@ const props = defineProps<{
 }>()
 
 const ctx = useStage()
-const { stage, base, run, stageName } = ctx
+const { stage, base, stageName } = ctx
+const { run, error, notice } = useSectionMessages()
 
 interface SettingsForm {
   name: string
@@ -147,6 +149,7 @@ async function save() {
         <button class="primary" :disabled="!dirty">Einstellungen speichern</button>
       </div>
     </form>
+    <SectionMessages :error="error" :notice="notice" />
   </section>
 </template>
 

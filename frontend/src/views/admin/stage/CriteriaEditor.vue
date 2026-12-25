@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { api } from '../../../api'
 import type { CriterionInput } from '../../../types'
-import { move, useEditorCopy, useStage } from './context'
+import { move, useEditorCopy, useSectionMessages, useStage } from './context'
+import SectionMessages from './SectionMessages.vue'
 
 /** The criteria of a jury stage: names, descriptions and weights until closing; the set and ranges until scored. */
 const ctx = useStage()
-const { stage, base, run, editable, structureEditable } = ctx
+const { stage, base, editable, structureEditable } = ctx
+const { run, error, notice } = useSectionMessages()
 const { copy: criteria, dirty, sync } = useEditorCopy(ctx, (s): CriterionInput[] => s.criteria.map((x) => ({ ...x })))
 
 const add = () => criteria.value.push({ id: null, name: '', description: '', weight: 1, minScore: 0, maxScore: 5 })
@@ -62,6 +64,7 @@ async function save() {
       <button v-if="structureEditable" type="button" @click="add">+ Kriterium hinzufügen</button>
       <button type="button" class="primary" :disabled="!dirty" @click="save">Kriterien speichern</button>
     </div>
+    <SectionMessages :error="error" :notice="notice" />
   </section>
 </template>
 

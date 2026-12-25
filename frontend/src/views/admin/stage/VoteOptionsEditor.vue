@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { api } from '../../../api'
 import type { VoteOptionInput } from '../../../types'
-import { move, useEditorCopy, useStage } from './context'
+import { move, useEditorCopy, useSectionMessages, useStage } from './context'
+import SectionMessages from './SectionMessages.vue'
 
 /** The vote options of a public stage: names until closing; points, counts and the set until someone votes. */
 const ctx = useStage()
-const { stage, base, run, editable, structureEditable } = ctx
+const { stage, base, editable, structureEditable } = ctx
+const { run, error, notice } = useSectionMessages()
 const { copy: options, dirty, sync } = useEditorCopy(ctx, (s): VoteOptionInput[] => s.options.map((x) => ({ ...x })))
 
 const add = () => options.value.push({ id: null, name: '', points: 1, count: 1 })
@@ -58,6 +60,7 @@ async function save() {
       <button v-if="structureEditable && options.length < 10" type="button" @click="add">+ Stimmoption hinzufügen</button>
       <button type="button" class="primary" :disabled="!dirty" @click="save">Stimmoptionen speichern</button>
     </div>
+    <SectionMessages :error="error" :notice="notice" />
   </section>
 </template>
 

@@ -4,6 +4,12 @@ import { api, errorMessage } from '../../../api'
 import { fmt } from '../../../format'
 import type { Results } from '../../../types'
 
+/** Where an action's outcome is shown. */
+export interface Messages {
+  error: Ref<string>
+  notice: Ref<string>
+}
+
 /**
  * State of the stage page, shared by the page, the kind components (JuryStage, PublicStage) and their sections:
  * the results (polled), messages, and the actions every kind has.
@@ -31,17 +37,20 @@ export function createStageContext(id: Ref<string>) {
     }
   }
 
-  /** Runs an admin action, shows its outcome and reloads. True if the action succeeded. */
-  async function run(action: () => Promise<unknown>, success: string) {
-    error.value = ''
-    notice.value = ''
+  /**
+   * Runs an admin action, shows its outcome and reloads. True if the action succeeded. The outcome goes to `messages`
+   * (a section's own, see useSectionMessages), by default to the page's below the header.
+   */
+  async function run(action: () => Promise<unknown>, success: string, messages: Messages = { error, notice }) {
+    messages.error.value = ''
+    messages.notice.value = ''
     try {
       await action()
     } catch (e) {
-      error.value = errorMessage(e)
+      messages.error.value = errorMessage(e)
       return false
     }
-    notice.value = success
+    messages.notice.value = success
     await load().catch(() => {})
     return true
   }
@@ -144,6 +153,19 @@ export function useStage() {
   const ctx = inject(key)
   if (!ctx) throw new Error('useStage() outside the stage page')
   return ctx
+}
+
+/**
+ * Messages of one section: its actions show their outcome inside the section, where the admin clicked, not below the
+ * page header (which may be scrolled out of view).
+ */
+export function useSectionMessages() {
+  const ctx = useStage()
+  const messages: Messages = { error: ref(''), notice: ref('') }
+  return {
+    ...messages,
+    run: (action: () => Promise<unknown>, success: string) => ctx.run(action, success, messages),
+  }
 }
 
 /** A number for CSV cells: decimal comma, empty if missing. */
