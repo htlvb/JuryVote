@@ -17,13 +17,15 @@ const ballot = ref<Ballot>(props.initial)
 const scores = reactive(new Map<string, number>())
 /** Keys whose last save failed: the juror has to tap again. */
 const failed = reactive(new Set<string>())
-/** When a key was last changed locally, so a poll started earlier doesn't overwrite it. */
+/** When a key was last tapped or a save of it finished, so a poll started earlier doesn't overwrite it. */
 const changedAt = new Map<string, number>()
+/** Saves per key that haven't finished yet: a poll doesn't overwrite them either. */
+const inFlight = new Map<string, number>()
 
 function applyServerVotes(b: Ballot, requestedAt: number) {
   const server = new Map(b.votes.map((v) => [key(v.teamId, v.criterionId), v.score]))
   for (const k of new Set([...scores.keys(), ...server.keys()])) {
-    if ((changedAt.get(k) ?? 0) > requestedAt) continue
+    if (inFlight.get(k) || (changedAt.get(k) ?? 0) > requestedAt) continue
     const s = server.get(k)
     if (s === undefined) scores.delete(k)
     else scores.set(k, s)
@@ -73,6 +75,7 @@ async function vote(criterion: Criterion, score: number) {
   scores.set(k, score)
   failed.delete(k)
   changedAt.set(k, Date.now())
+  inFlight.set(k, (inFlight.get(k) ?? 0) + 1)
   try {
     await api.put('/api/jury/votes', { teamId: team.value.id, criterionId: criterion.id, score })
   } catch (e) {
@@ -85,6 +88,9 @@ async function vote(criterion: Criterion, score: number) {
       else scores.set(k, previous)
     }
     failed.add(k)
+  } finally {
+    inFlight.set(k, (inFlight.get(k) ?? 1) - 1)
+    changedAt.set(k, Date.now())
   }
 }
 

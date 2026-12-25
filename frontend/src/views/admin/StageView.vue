@@ -200,10 +200,12 @@ const isCombined = computed(() => {
   const s = results.value?.stage
   return !!s && s.weights.some((w) => w.stageId !== s.id && w.weight > 0)
 })
-const stageName = (id: number) => {
+/** An earlier stage's name, or "This stage" ("this stage" within a sentence). */
+const stageName = (id: number, inSentence = false) => {
   const s = results.value?.stage
   if (!s) return ''
-  return id === s.id ? 'This stage' : (s.earlierStages.find((e) => e.id === id)?.name ?? '')
+  if (id === s.id) return inSentence ? 'this stage' : 'This stage'
+  return s.earlierStages.find((e) => e.id === id)?.name ?? ''
 }
 
 function saveSettings() {
@@ -570,7 +572,7 @@ function exportCsv() {
           {{
             stage.weights
               .filter((w) => w.weight > 0)
-              .map((w) => `${fmt(w.weight)} % ${stageName(w.stageId)}`)
+              .map((w) => `${fmt(w.weight)} % ${stageName(w.stageId, true)}`)
               .join(' + ')
           }}
           (jury stages in % of their maximum, public stages in % of their best team); the ranking follows Overall.

@@ -26,9 +26,9 @@ closing (manual or timed), advancement, combined rankings. A contest created wit
 
 - A contest is **open** as soon as it is created (no draft state); its first stage opens with it.
 - **Stage status:** *Planned* (waits for the stage before it) → *Open* (the contest's current stage, no participants
-  yet) → *Running* (at least one juror; later also voters) → *Closed*. Open and Running stages take jurors and
-  votes and can be closed; going from Open to Running locks the stage's structure (teams, criteria ranges, closing
-  mode). Removing the last juror makes a stage Open again.
+  yet) → *Running* (at least one juror or voter) → *Closed*. Open and Running stages take jurors or voters and
+  votes and can be closed; going from Open to Running locks the stage's structure (kind, teams, criteria ranges or
+  vote option points and counts, closing mode). Removing the last juror makes a jury stage Open again.
 - Exactly one stage is current (Open or Running) at a time. **Closing** a stage applies its advancement rule (all teams / top N /
   minimum points / minimum %; teams tied at the cut-off all advance) and opens the next stage with those teams.
   Closing the last stage **ends** the contest.
@@ -44,13 +44,16 @@ closing (manual or timed), advancement, combined rankings. A contest created wit
 - **Criteria** belong to a jury stage. Name, description and weight can be edited until the stage closes
   (also before it opens). Adding, removing and changing score ranges is only possible until the stage is
   Running.
-- A contest (open or ended) can be **deleted**, together with its teams, stages, criteria, jurors and votes. Its
+- A contest (open or ended) can be **deleted**, together with its teams, stages, criteria, vote options, jurors,
+  voters, access codes and votes. Its
   jurors' devices go back to the pairing screen.
-- **Duplicate** copies the name (+ " (copy)") and the stages with their criteria and rules, not teams, jurors or
-  votes. The copy is open.
+- **Duplicate** copies the name (+ " (copy)") and the stages with their criteria, vote options, result visibility and
+  rules, not teams, jurors, voters or votes. The copy is open.
 - A juror can only be added to an open jury stage that has at least one team and one criterion.
 
 ## Scoring
+
+Jury stages (public stages: see Public voting):
 
 - Per team and criterion: average of the scores given by jurors who scored it.
 - Team total = Σ (criterion weight × criterion average). Percent = total / Σ (weight × max score).
@@ -78,7 +81,8 @@ closing (manual or timed), advancement, combined rankings. A contest created wit
 - Switch freely between all teams. The "now pitching" team (set by the admin) is selected when it changes.
 - Tap a score to save it immediately. No "saving" indicator. **Only failed saves** are marked; the juror taps again.
 - A juror sees only their own scores.
-- Polls the ballot every 10 s (stage closed → pairing screen).
+- Polls the ballot every 10 s (stage closed → pairing screen). A poll doesn't overwrite a score that is still being
+  saved or was tapped or saved after the poll started (its answer may predate the change).
 
 ## Public voting
 
@@ -99,8 +103,16 @@ closing (manual or timed), advancement, combined rankings. A contest created wit
 - **Voting screen (German):** stage name, the closing time ("Abstimmung endet um 17:00 · noch 12 Min.") if set,
   remaining votes per option, one card per team with one button per option (tap the selected option again to remove
   it; options with nothing left are disabled for other teams). The "now pitching" team is highlighted and scrolled to.
-  Every tap is saved immediately (saves of one team in order); only failed saves are shown. The server enforces the
-  counts atomically and refuses votes from the closing time on. No double-tap zoom (`touch-action: manipulation`;
+  Every tap is saved immediately; only failed saves are shown. All saves of a phone are sent one after another, so
+  the server sees them in tap order (otherwise a removal could arrive after a new vote elsewhere, which the server
+  would refuse as one too many). The server enforces the counts atomically and refuses votes from the closing time
+  on.
+- **Bad network:** a failed save is undone on screen, marked "Nicht gespeichert", and the ballot is reloaded. If the
+  save reached the server after all (only the response was lost), the mark disappears once the server confirms it.
+  Polls don't overwrite teams with a save in flight or touched since the poll started. Errors while redeeming that a
+  retry can fix (connection, server error, rate limit) offer "Erneut versuchen". Tested in headless Firefox against
+  the chaos middleware (delays, errors, dropped connections, lost responses): after settling, the screen always
+  matched the server and no option was used more often than allowed. No double-tap zoom (`touch-action: manipulation`;
   the jury ballot too). Polls every 10 s.
 - **After closing:** the screen shows the stage's ranking with points if the stage's result is public, otherwise
   "Danke für deine Stimmen!".
@@ -117,7 +129,9 @@ closing (manual or timed), advancement, combined rankings. A contest created wit
 - Stage page: "now pitching" as one button per team (open stage; clicking the marked team again clears it),
   results (polls every 5 s while open: ranking, juror × team matrix with missing votes, per-team criterion details,
   CSV export), "Advances" preview of the rule (ties marked), jury list with "Scan juror", rename and remove (removes
-  their votes), teams of an opened later stage, settings, criteria, "Close stage".
+  their votes), teams of an opened later stage, settings, criteria, "Close stage". Public stages show voter
+  statistics, option counts per team and the vote options instead of the jury sections, plus "Issue codes" for
+  issuers.
 - Presentation (closed stages only), two modes: one team per slide from last rank to first, or all on one slide.
   The last stage shows the final ranking; earlier stages show only the advancing teams (alphabetically on the
   "all" slide). Scores can be shown or hidden. No polling.
@@ -145,5 +159,10 @@ the issuing screen, 2 s).
   `Juror` (juror cookie + a database check that the juror exists and the contest is open) and `Voter` (voter cookie;
   the services check the stage).
   CSRF: SameSite cookies plus a required `X-JuryVote` header on unsafe API requests.
+- API requests from the frontend time out after 15 s and then count as connection errors.
+- **Concurrency:** a vote is written by one statement that also checks the limits (one vote per voter and team by
+  primary key; an option on at most its count of teams; the stage open and before its closing time), so parallel
+  requests can't exceed them. Closing takes the write lock first and counts who advances under it: every vote is
+  either counted or refused. Tested with parallel requests on a database file (`RaceTests.fs`).
 - Frontend: Vue 3 + TypeScript + Vite, no component library. English, except the visitor screens (German). In production the API serves it.
 - Tests: Expecto (scoring, plus services against in-memory SQLite).

@@ -153,8 +153,10 @@ type PublicVotingService
                     |> Result.requireSome (Invalid "Unknown vote option.")
                 | None -> Ok 0
 
-            let! saved = publicVotes.Set(voterId, teamId, optionId, maxCount, this.Now)
-            do! saved |> Result.requireTrue (Conflict "No votes of this kind left.")
+            match! publicVotes.Set(voterId, teamId, optionId, maxCount, this.Now) with
+            | Saved -> return ()
+            | LimitReached -> return! Error(Conflict "No votes of this kind left.")
+            | NotTakingVotes -> return! Error(Conflict "The voting has closed.")
         }
 
     /// After closing: the ranking if the stage's result is public.

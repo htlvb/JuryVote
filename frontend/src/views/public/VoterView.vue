@@ -21,14 +21,24 @@ const result = ref<VoterResult | null>(null)
 const message = ref('')
 /** team id → option id */
 const votes = ref(new Map<number, number>())
-/** Teams whose last save failed, with the reason. */
-const failed = ref(new Map<number, string>())
-let pending = 0
-const queues = new Map<number, Promise<void>>()
+/** Teams whose last save failed: what the visitor wanted, and why it failed. */
+const failed = ref(new Map<number, { wanted: number | null; reason: string }>())
+/**
+ * All saves run one after another, so the server sees them in the order of the taps. Otherwise a removal on one team
+ * could arrive after a new vote on another, and the server would refuse that vote as one too many.
+ */
+let queue = Promise.resolve()
+/** Saves per team that haven't finished yet. */
+const inFlight = new Map<number, number>()
+/** When a team was last tapped or a save of it finished: a poll started before that may be stale for it. */
+const touchedAt = new Map<number, number>()
 
 const connectionError = 'Keine Verbindung zum Server. Bitte versuche es erneut.'
 const usedCode = 'Dieser Code ist ungültig oder wurde bereits verwendet.'
 const notOurQr = 'Das ist kein QR-Code für diese Abstimmung.'
+const votingClosed = 'Die Abstimmung ist bereits beendet.'
+/** Messages a retry of the same code can't fix. */
+const final: string[] = [usedCode, notOurQr, votingClosed]
 /** The code being redeemed (for "Erneut versuchen"); none once it is redeemed. */
 const currentCode = ref(props.code)
 /** The camera is open to scan another code (e.g. after someone else used this one first). */
@@ -55,7 +65,7 @@ async function redeem(code: string) {
         return
       }
       message.value = usedCode
-    } else if (e instanceof ApiError && e.status === 409) message.value = 'Die Abstimmung ist bereits beendet.'
+    } else if (e instanceof ApiError && e.status === 409) message.value = votingClosed
     else message.value = errorText(e)
     mode.value = 'error'
   }
@@ -64,7 +74,7 @@ async function redeem(code: string) {
 /** True if the visitor has a ballot (or a result) to show. */
 async function tryBallot() {
   try {
-    applyBallot(await api.get<VoterBallot>('/api/public/ballot'))
+    await fetchBallot()
     mode.value = 'ballot'
     return true
   } catch (e) {
@@ -76,15 +86,38 @@ async function tryBallot() {
   }
 }
 
-function applyBallot(b: VoterBallot) {
+async function fetchBallot() {
+  const requestedAt = Date.now()
+  applyBallot(await api.get<VoterBallot>('/api/public/ballot'), requestedAt)
+}
+
+/**
+ * Takes the server's votes, except for teams with a save in flight or touched since the request started (the answer
+ * may predate it). A save shown as failed may have reached the server after all (only its response was lost): its
+ * mark goes away once the server has what the visitor wanted.
+ */
+function applyBallot(b: VoterBallot, requestedAt: number) {
   ballot.value = b
-  // Don't overwrite taps that are still being saved.
-  if (pending === 0) votes.value = new Map(b.votes.map((v) => [v.teamId, v.optionId]))
+  const server = new Map(b.votes.map((v) => [v.teamId, v.optionId]))
+  const isFresh = (teamId: number) => !inFlight.get(teamId) && (touchedAt.get(teamId) ?? 0) <= requestedAt
+  const updated = new Map(votes.value)
+  for (const teamId of new Set([...updated.keys(), ...server.keys()])) {
+    if (!isFresh(teamId)) continue
+    const optionId = server.get(teamId)
+    if (optionId === undefined) updated.delete(teamId)
+    else updated.set(teamId, optionId)
+  }
+  votes.value = updated
+  const f = new Map(failed.value)
+  for (const [teamId, { wanted }] of failed.value) {
+    if (isFresh(teamId) && (server.get(teamId) ?? null) === wanted) f.delete(teamId)
+  }
+  failed.value = f
 }
 
 async function load() {
   try {
-    applyBallot(await api.get<VoterBallot>('/api/public/ballot'))
+    await fetchBallot()
     mode.value = 'ballot'
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) await loadResult()
@@ -153,27 +186,34 @@ function vote(teamId: number, optionId: number) {
   f.delete(teamId)
   failed.value = f
 
-  // Saves of one team run one after another, so a quick change of mind arrives in order.
-  pending++
-  const run = (queues.get(teamId) ?? Promise.resolve()).then(async () => {
+  touchedAt.set(teamId, Date.now())
+  inFlight.set(teamId, (inFlight.get(teamId) ?? 0) + 1)
+  const run = queue.then(async () => {
     try {
       await api.put('/api/public/votes', { teamId, optionId: next })
     } catch (e) {
-      const restored = new Map(votes.value)
-      if (previous === undefined) restored.delete(teamId)
-      else restored.set(teamId, previous)
-      votes.value = restored
+      // Undo the tap, unless a later tap of this team already changed it again.
+      if ((votes.value.get(teamId) ?? null) === next) {
+        const restored = new Map(votes.value)
+        if (previous === undefined) restored.delete(teamId)
+        else restored.set(teamId, previous)
+        votes.value = restored
+      }
       const reason =
         e instanceof ApiError && e.status === 409
           ? 'Nicht gespeichert: keine Stimmen dieser Art mehr übrig, oder die Abstimmung ist beendet.'
           : 'Nicht gespeichert – bitte nochmal tippen.'
-      failed.value = new Map(failed.value).set(teamId, reason)
-      if (e instanceof ApiError && e.status === 409) void load()
+      failed.value = new Map(failed.value).set(teamId, { wanted: next, reason })
     } finally {
-      pending--
+      inFlight.set(teamId, (inFlight.get(teamId) ?? 1) - 1)
+      touchedAt.set(teamId, Date.now())
     }
   })
-  queues.set(teamId, run)
+  queue = run
+  // After a failure, ask the server what it actually has (the save may have arrived, or the counts differ).
+  void run.then(() => {
+    if (failed.value.has(teamId)) load().catch(() => {})
+  })
 }
 
 const pointsLabel = (n: number) => (n === 1 ? '1 Punkt' : `${n} Punkte`)
@@ -228,7 +268,7 @@ onBeforeUnmount(() => clearInterval(clock))
       <p v-if="mode === 'error'" class="error">{{ message }}</p>
       <p v-else>Bitte scanne einen QR-Code, um abzustimmen.</p>
       <button
-        v-if="mode === 'error' && message === connectionError"
+        v-if="mode === 'error' && !final.includes(message)"
         type="button"
         class="primary"
         @click="currentCode ? redeem(currentCode) : load()"
@@ -284,7 +324,7 @@ onBeforeUnmount(() => clearInterval(clock))
               {{ o.name }} · {{ pointsLabel(o.points) }}
             </button>
           </div>
-          <p v-if="failed.get(t.id)" class="error small">{{ failed.get(t.id) }}</p>
+          <p v-if="failed.get(t.id)" class="error small">{{ failed.get(t.id)?.reason }}</p>
         </li>
       </ol>
       <p class="muted hint">Deine Stimmen werden sofort gespeichert. Du kannst sie bis zum Ende der Abstimmung ändern.</p>

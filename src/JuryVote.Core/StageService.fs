@@ -108,12 +108,19 @@ type StageService
                   VotersVoted = votersVoted }
         }
 
+    /// The advancing teams are counted while the store holds the write lock (see IStageStore.Close), from a fresh
+    /// read: a vote or juror that arrived after `details` was loaded still counts, and none can arrive later.
     let close (details: StageDetails) (at: DateTimeOffset) =
-        task {
-            let! results = evaluate details
-            let advancing = Scoring.advancing details.Stage.Advancement results.Standings
-            do! stages.Close(details.Stage.Id, advancing |> List.map _.Id, at)
-        }
+        let advancing () =
+            task {
+                match! stages.Get details.Stage.Id with
+                | Some fresh when fresh.Stage.IsCurrent ->
+                    let! results = evaluate fresh
+                    return Scoring.advancing fresh.Stage.Advancement results.Standings |> List.map _.Id
+                | _ -> return [] // already closed: the store won't close it again
+            }
+
+        stages.Close(details.Stage.Id, advancing, at)
 
     member _.Get(stageId: int64) = getDetails stageId
 

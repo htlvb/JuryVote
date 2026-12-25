@@ -62,7 +62,7 @@ type VotingService(jurors: IJurorStore, stages: IStageStore, votes: IVoteStore, 
                     Invalid $"Score must be between {criterion.MinScore} and {criterion.MaxScore}."
                 )
 
-            do!
+            let! saved =
                 votes.Save(
                     { JurorId = jurorId
                       TeamId = teamId
@@ -70,4 +70,7 @@ type VotingService(jurors: IJurorStore, stages: IStageStore, votes: IVoteStore, 
                       Score = score },
                     clock.GetUtcNow()
                 )
+
+            // The stage closed between the check above and the save.
+            do! saved |> Result.requireTrue (Conflict "The stage has closed.")
         }

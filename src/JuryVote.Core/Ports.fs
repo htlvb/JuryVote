@@ -25,12 +25,14 @@ type IStageStore =
     /// Replaces the vote options like SaveCriteria.
     abstract SaveOptions: stageId: int64 * options: VoteOptionInput list -> Task<unit>
     abstract SetCurrentTeam: stageId: int64 * teamId: int64 option -> Task<unit>
-    /// Closes the stage. If a next stage exists it opens with `advancing` as its teams; otherwise the contest ends.
-    abstract Close: stageId: int64 * advancing: int64 list * at: DateTimeOffset -> Task<unit>
+    /// Closes the stage (unless it is already closed) and drops its unredeemed access codes. If a next stage exists
+    /// it opens with the advancing teams; otherwise the contest ends. `advancing` is called while the store holds the
+    /// database's write lock, before it writes: no vote can be saved between counting and closing. It may read
+    /// through other connections but must not write.
+    abstract Close: stageId: int64 * advancing: (unit -> Task<int64 list>) * at: DateTimeOffset -> Task<unit>
     /// Appends a (not yet opened) stage to the contest.
     abstract Add: contestId: int64 * stage: StageInput -> Task<int64>
     abstract SaveSettings: stageId: int64 * settings: StageSettings -> Task<unit>
-    /// Closing also drops the stage's unredeemed access codes.
     /// Deletes the stage; later stages move up.
     abstract Delete: stageId: int64 -> Task<unit>
     /// Swaps the stage with the one at `position` in the same contest.
@@ -54,15 +56,27 @@ type IJurorSessionCheck =
 type IVoteStore =
     abstract ForStage: stageId: int64 -> Task<Vote list>
     abstract ForJuror: jurorId: int64 -> Task<Vote list>
-    abstract Save: vote: Vote * at: DateTimeOffset -> Task<unit>
+    /// Saves the score. Atomic with the check that the juror's stage takes votes (open, before its closing time):
+    /// false if it doesn't.
+    abstract Save: vote: Vote * at: DateTimeOffset -> Task<bool>
+
+type PublicVoteWrite =
+    | Saved
+    /// The voter has already given the option to the maximum number of other teams.
+    | LimitReached
+    /// The stage is closed or its closing time has come.
+    | NotTakingVotes
 
 type IPublicVoteStore =
     abstract GetVoter: voterId: int64 -> Task<Voter option>
     abstract ForStage: stageId: int64 -> Task<PublicVote list>
     abstract ForVoter: voterId: int64 -> Task<PublicVote list>
     /// Gives the team the option (replacing the voter's earlier option for it), or removes the vote (None).
-    /// Atomic: false if the voter has already given the option to `maxCount` other teams.
-    abstract Set: voterId: int64 * teamId: int64 * optionId: int64 option * maxCount: int * at: DateTimeOffset -> Task<bool>
+    /// One statement, so the checks (stage takes votes, fewer than `maxCount` other teams have the option) and the
+    /// write can't interleave with a parallel request. A voter has at most one vote per team (primary key).
+    abstract Set:
+        voterId: int64 * teamId: int64 * optionId: int64 option * maxCount: int * at: DateTimeOffset ->
+            Task<PublicVoteWrite>
 
 /// The code a tile of an issuing screen currently shows.
 type IssuedSlot = { Slot: int; Code: string }

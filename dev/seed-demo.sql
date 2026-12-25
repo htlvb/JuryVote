@@ -1,13 +1,15 @@
 -- Demo data for visual checks (presentation, results, contest pages).
 -- Run against the dev database:   sqlite3 data/juryvote.db < dev/seed-demo.sql
 -- Re-running replaces the demo contests (matched by name); other contests stay untouched.
--- Single-stage contests use one jury stage; 'City Startup Cup (2 stages)' has a closed pre-selection and an open final.
+-- Single-stage contests use one jury stage; 'City Startup Cup (2 stages)' has a closed pre-selection and an open final;
+-- 'Startup Night Graz (public + jury)' has a closed public voting stage and an open jury final (30 % public + 70 % jury);
+-- 'Open Air Pitch (public voting, open)' has a running public stage for the issuing and voting screens.
 -- Generated; scores are fixed so the rankings are reproducible.
 
 PRAGMA foreign_keys = ON;
 BEGIN;
 
-DELETE FROM contest WHERE name IN ('Pitch Night', 'Austrian Startup Innovation Challenge 2026 – Grand Finale of the Regional Qualifiers Vienna, Graz, Linz and Innsbruck', 'Hackathon', 'Uni Demo Day', 'Spring Pitch Battle (open)', 'City Startup Cup (2 stages)');
+DELETE FROM contest WHERE name IN ('Pitch Night', 'Austrian Startup Innovation Challenge 2026 – Grand Finale of the Regional Qualifiers Vienna, Graz, Linz and Innsbruck', 'Hackathon', 'Uni Demo Day', 'Spring Pitch Battle (open)', 'City Startup Cup (2 stages)', 'Startup Night Graz (public + jury)', 'Open Air Pitch (public voting, open)');
 
 CREATE TEMP TABLE seed (contest_id INTEGER, stage_id INTEGER);
 
@@ -492,6 +494,164 @@ JOIN juror j ON j.stage_id = seed.stage_id AND j.name = v.column1
 JOIN team t ON t.contest_id = seed.contest_id AND t.title = v.column2
 JOIN criterion c ON c.stage_id = seed.stage_id AND c.name = v.column3;
 UPDATE stage SET current_team_id = (SELECT t.id FROM team t, seed WHERE t.contest_id = seed.contest_id AND t.title = 'Pebble') WHERE id = (SELECT stage_id FROM seed);
+
+
+-- Startup Night Graz (public + jury): public voting (closed, 48 voters, top 5 advance: Pebble 29, Nimbus 28, Loop 27, Grain 27, Fernweh 19)
+-- and an open jury final ranked 30 % public + 70 % jury.
+
+INSERT INTO contest (name, created_at, ended_at) VALUES ('Startup Night Graz (public + jury)', '2026-12-23T18:00:00.0000000+00:00', NULL);
+
+DELETE FROM seed; INSERT INTO seed (contest_id) VALUES (last_insert_rowid());
+
+INSERT INTO team (contest_id, title, subtitle, sort_order)
+SELECT contest_id, v.* FROM seed, (VALUES
+  ('Loop', 'Reusable packaging', 0),
+  ('Grain', 'Bakery waste to beer', 1),
+  ('Pebble', 'Smart plant pots', 2),
+  ('Quill', 'Handwriting tutor', 3),
+  ('Nimbus', 'Weather for farmers', 4),
+  ('Tandem', 'Shared cargo bikes', 5),
+  ('Fernweh', 'Train travel planner', 6),
+  ('Mosaik', 'Tiles from recycled glass', 7),
+  ('Kiosk', 'Self-service village shops', 8),
+  ('Echo', 'Hearing tests at home', 9)) v;
+
+INSERT INTO stage (contest_id, position, name, kind, advance_rule, advance_value, opened_at, closed_at, public_results)
+SELECT contest_id, 1, 'Publikumsvoting', 'public', 'top', 5, '2026-12-23T18:00:00.0000000+00:00', '2026-12-23T19:30:00.0000000+00:00', 1 FROM seed;
+UPDATE seed SET stage_id = last_insert_rowid();
+INSERT INTO vote_option (stage_id, name, points, max_count, sort_order)
+SELECT stage_id, v.* FROM seed, (VALUES
+  ('Favorit', 1, 3, 0),
+  ('Topfavorit', 2, 1, 1)) v;
+INSERT INTO stage_team (stage_id, team_id) SELECT seed.stage_id, t.id FROM seed JOIN team t ON t.contest_id = seed.contest_id;
+-- 48 voters (ids in creation order)
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 48)
+INSERT INTO voter (stage_id, created_at) SELECT stage_id, '2026-12-23T18:00:00.0000000+00:00' FROM seed, n;
+INSERT INTO public_vote (voter_id, team_id, option_id, updated_at)
+SELECT v.id, t.id, o.id, '2026-12-23T18:00:00.0000000+00:00'
+FROM seed
+JOIN (VALUES
+  (1, 'Loop', 'Topfavorit'), (1, 'Quill', 'Favorit'), (1, 'Kiosk', 'Favorit'), (1, 'Grain', 'Favorit'),
+  (2, 'Nimbus', 'Topfavorit'), (2, 'Pebble', 'Favorit'), (2, 'Mosaik', 'Favorit'), (2, 'Fernweh', 'Favorit'),
+  (3, 'Tandem', 'Topfavorit'), (4, 'Pebble', 'Topfavorit'), (4, 'Fernweh', 'Favorit'), (4, 'Nimbus', 'Favorit'),
+  (5, 'Pebble', 'Topfavorit'), (5, 'Echo', 'Favorit'), (5, 'Tandem', 'Favorit'), (5, 'Nimbus', 'Favorit'),
+  (6, 'Grain', 'Topfavorit'), (6, 'Nimbus', 'Favorit'), (6, 'Pebble', 'Favorit'), (6, 'Kiosk', 'Favorit'),
+  (7, 'Tandem', 'Topfavorit'), (7, 'Grain', 'Favorit'), (7, 'Mosaik', 'Favorit'), (7, 'Pebble', 'Favorit'),
+  (8, 'Pebble', 'Topfavorit'), (8, 'Nimbus', 'Favorit'), (8, 'Quill', 'Favorit'), (8, 'Loop', 'Favorit'),
+  (9, 'Fernweh', 'Topfavorit'), (9, 'Kiosk', 'Favorit'), (9, 'Pebble', 'Favorit'), (9, 'Quill', 'Favorit'),
+  (10, 'Nimbus', 'Topfavorit'), (10, 'Echo', 'Favorit'), (10, 'Quill', 'Favorit'), (10, 'Fernweh', 'Favorit'),
+  (11, 'Grain', 'Topfavorit'), (12, 'Tandem', 'Topfavorit'), (13, 'Nimbus', 'Topfavorit'), (13, 'Pebble', 'Favorit'),
+  (13, 'Quill', 'Favorit'), (13, 'Echo', 'Favorit'), (14, 'Grain', 'Topfavorit'), (14, 'Pebble', 'Favorit'),
+  (14, 'Echo', 'Favorit'), (14, 'Nimbus', 'Favorit'), (15, 'Quill', 'Topfavorit'), (15, 'Kiosk', 'Favorit'),
+  (15, 'Pebble', 'Favorit'), (16, 'Loop', 'Topfavorit'), (16, 'Kiosk', 'Favorit'), (16, 'Echo', 'Favorit'),
+  (16, 'Fernweh', 'Favorit'), (17, 'Pebble', 'Topfavorit'), (17, 'Grain', 'Favorit'), (17, 'Tandem', 'Favorit'),
+  (17, 'Quill', 'Favorit'), (18, 'Fernweh', 'Topfavorit'), (18, 'Nimbus', 'Favorit'), (18, 'Echo', 'Favorit'),
+  (19, 'Pebble', 'Topfavorit'), (19, 'Fernweh', 'Favorit'), (19, 'Tandem', 'Favorit'), (20, 'Pebble', 'Topfavorit'),
+  (21, 'Nimbus', 'Topfavorit'), (21, 'Echo', 'Favorit'), (21, 'Pebble', 'Favorit'), (21, 'Grain', 'Favorit'),
+  (22, 'Loop', 'Topfavorit'), (23, 'Nimbus', 'Topfavorit'), (23, 'Grain', 'Favorit'), (23, 'Loop', 'Favorit'),
+  (24, 'Loop', 'Topfavorit'), (24, 'Grain', 'Favorit'), (24, 'Nimbus', 'Favorit'), (24, 'Fernweh', 'Favorit'),
+  (25, 'Tandem', 'Topfavorit'), (25, 'Echo', 'Favorit'), (26, 'Echo', 'Topfavorit'), (26, 'Kiosk', 'Favorit'),
+  (26, 'Quill', 'Favorit'), (26, 'Loop', 'Favorit'), (27, 'Loop', 'Topfavorit'), (27, 'Fernweh', 'Favorit'),
+  (27, 'Nimbus', 'Favorit'), (27, 'Quill', 'Favorit'), (28, 'Fernweh', 'Topfavorit'), (29, 'Pebble', 'Topfavorit'),
+  (30, 'Loop', 'Topfavorit'), (31, 'Quill', 'Topfavorit'), (31, 'Nimbus', 'Favorit'), (32, 'Nimbus', 'Topfavorit'),
+  (32, 'Loop', 'Favorit'), (33, 'Loop', 'Topfavorit'), (33, 'Quill', 'Favorit'), (33, 'Mosaik', 'Favorit'),
+  (33, 'Pebble', 'Favorit'), (34, 'Grain', 'Topfavorit'), (34, 'Tandem', 'Favorit'), (34, 'Kiosk', 'Favorit'),
+  (34, 'Loop', 'Favorit'), (35, 'Grain', 'Topfavorit'), (35, 'Kiosk', 'Favorit'), (35, 'Echo', 'Favorit'),
+  (35, 'Loop', 'Favorit'), (36, 'Mosaik', 'Topfavorit'), (36, 'Pebble', 'Favorit'), (36, 'Loop', 'Favorit'),
+  (37, 'Grain', 'Topfavorit'), (37, 'Pebble', 'Favorit'), (37, 'Echo', 'Favorit'), (38, 'Quill', 'Topfavorit'),
+  (38, 'Grain', 'Favorit'), (38, 'Loop', 'Favorit'), (39, 'Fernweh', 'Topfavorit'), (39, 'Mosaik', 'Favorit'),
+  (39, 'Grain', 'Favorit'), (39, 'Echo', 'Favorit'), (40, 'Nimbus', 'Topfavorit'), (40, 'Pebble', 'Favorit'),
+  (40, 'Fernweh', 'Favorit'), (40, 'Mosaik', 'Favorit'), (41, 'Grain', 'Topfavorit'), (41, 'Loop', 'Favorit'),
+  (41, 'Mosaik', 'Favorit'), (41, 'Pebble', 'Favorit'), (42, 'Nimbus', 'Topfavorit'), (42, 'Quill', 'Favorit'),
+  (42, 'Loop', 'Favorit'), (42, 'Tandem', 'Favorit'), (43, 'Tandem', 'Topfavorit'), (44, 'Echo', 'Topfavorit'),
+  (44, 'Grain', 'Favorit'), (44, 'Nimbus', 'Favorit'), (44, 'Fernweh', 'Favorit'), (45, 'Fernweh', 'Topfavorit'),
+  (45, 'Nimbus', 'Favorit'), (45, 'Loop', 'Favorit'), (45, 'Grain', 'Favorit'), (46, 'Mosaik', 'Topfavorit'),
+  (46, 'Grain', 'Favorit'), (46, 'Loop', 'Favorit'), (47, 'Pebble', 'Topfavorit'), (47, 'Loop', 'Favorit'),
+  (47, 'Nimbus', 'Favorit'), (48, 'Grain', 'Topfavorit')) x
+JOIN (SELECT id, stage_id, ROW_NUMBER() OVER (PARTITION BY stage_id ORDER BY id) AS n FROM voter) v ON v.stage_id = seed.stage_id AND v.n = x.column1
+JOIN team t ON t.contest_id = seed.contest_id AND t.title = x.column2
+JOIN vote_option o ON o.stage_id = seed.stage_id AND o.name = x.column3;
+
+CREATE TEMP TABLE seed_public (stage_id INTEGER); INSERT INTO seed_public SELECT stage_id FROM seed;
+
+INSERT INTO stage (contest_id, position, name, kind, opened_at)
+SELECT contest_id, 2, 'Jury final', 'jury', '2026-12-23T19:30:00.0000000+00:00' FROM seed;
+UPDATE seed SET stage_id = last_insert_rowid();
+INSERT INTO stage_weight (stage_id, source_stage_id, weight)
+SELECT seed.stage_id, seed_public.stage_id, 30 FROM seed, seed_public UNION ALL SELECT stage_id, stage_id, 70 FROM seed;
+DROP TABLE seed_public;
+INSERT INTO criterion (stage_id, name, description, weight, min_score, max_score, sort_order)
+SELECT stage_id, v.* FROM seed, (VALUES
+  ('Market', 'Is there a market?', 2, 1, 5, 0),
+  ('Team', 'Can they pull it off?', 1, 1, 5, 1)) v;
+
+INSERT INTO stage_team (stage_id, team_id)
+SELECT seed.stage_id, t.id FROM seed JOIN team t ON t.contest_id = seed.contest_id AND t.title IN ('Pebble', 'Nimbus', 'Loop', 'Grain', 'Fernweh');
+
+INSERT INTO juror (stage_id, name, created_at)
+SELECT stage_id, v.column1, '2026-12-23T19:35:00.0000000+00:00' FROM seed, (VALUES ('Ada'), ('Ben'), ('Cleo')) v;
+
+INSERT INTO vote (juror_id, team_id, criterion_id, score, updated_at)
+SELECT j.id, t.id, c.id, v.column4, '2026-12-23T19:50:00.0000000+00:00'
+FROM seed
+JOIN (VALUES
+  ('Ada', 'Pebble', 'Team', 3), ('Ben', 'Pebble', 'Market', 5), ('Cleo', 'Pebble', 'Team', 4), ('Ada', 'Nimbus', 'Market', 4),
+  ('Ada', 'Nimbus', 'Team', 5), ('Ben', 'Nimbus', 'Team', 4), ('Cleo', 'Nimbus', 'Market', 2), ('Cleo', 'Nimbus', 'Team', 5),
+  ('Ada', 'Loop', 'Market', 2), ('Ada', 'Loop', 'Team', 4), ('Ben', 'Loop', 'Market', 2), ('Ben', 'Loop', 'Team', 2),
+  ('Cleo', 'Loop', 'Market', 2), ('Cleo', 'Loop', 'Team', 3), ('Ada', 'Grain', 'Market', 4), ('Ada', 'Grain', 'Team', 3),
+  ('Ben', 'Grain', 'Market', 5), ('Ben', 'Grain', 'Team', 5), ('Cleo', 'Grain', 'Market', 3), ('Cleo', 'Grain', 'Team', 2),
+  ('Ada', 'Fernweh', 'Market', 5), ('Ben', 'Fernweh', 'Market', 3), ('Ben', 'Fernweh', 'Team', 4), ('Cleo', 'Fernweh', 'Market', 5),
+  ('Cleo', 'Fernweh', 'Team', 4)) v
+JOIN juror j ON j.stage_id = seed.stage_id AND j.name = v.column1
+JOIN team t ON t.contest_id = seed.contest_id AND t.title = v.column2
+JOIN criterion c ON c.stage_id = seed.stage_id AND c.name = v.column3;
+
+UPDATE stage SET current_team_id = (SELECT t.id FROM team t, seed WHERE t.contest_id = seed.contest_id AND t.title = 'Loop') WHERE id = (SELECT stage_id FROM seed);
+
+-- Open Air Pitch (public voting, open): running public stage (12 voters so far), closed manually; voters see no result.
+
+INSERT INTO contest (name, created_at, ended_at) VALUES ('Open Air Pitch (public voting, open)', '2026-12-24T16:00:00.0000000+00:00', NULL);
+
+DELETE FROM seed; INSERT INTO seed (contest_id) VALUES (last_insert_rowid());
+
+INSERT INTO team (contest_id, title, subtitle, sort_order)
+SELECT contest_id, v.* FROM seed, (VALUES
+  ('Sprout', 'Seed swaps for city gardens', 0),
+  ('Lumen', 'Solar lamps for festivals', 1),
+  ('Ferment', 'Kombucha on tap', 2),
+  ('Kraxl', 'Climbing gym finder', 3),
+  ('Zwirn', 'Repair café app', 4)) v;
+
+INSERT INTO stage (contest_id, position, name, kind, advance_rule, advance_value, opened_at, closed_at, public_results)
+SELECT contest_id, 1, 'Publikum', 'public', 'all', NULL, '2026-12-24T16:00:00.0000000+00:00', NULL, 0 FROM seed;
+UPDATE seed SET stage_id = last_insert_rowid();
+INSERT INTO vote_option (stage_id, name, points, max_count, sort_order)
+SELECT stage_id, v.* FROM seed, (VALUES
+  ('Favorit', 1, 3, 0),
+  ('Topfavorit', 2, 1, 1)) v;
+INSERT INTO stage_team (stage_id, team_id) SELECT seed.stage_id, t.id FROM seed JOIN team t ON t.contest_id = seed.contest_id;
+-- 12 voters (ids in creation order)
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12)
+INSERT INTO voter (stage_id, created_at) SELECT stage_id, '2026-12-24T16:00:00.0000000+00:00' FROM seed, n;
+INSERT INTO public_vote (voter_id, team_id, option_id, updated_at)
+SELECT v.id, t.id, o.id, '2026-12-24T16:00:00.0000000+00:00'
+FROM seed
+JOIN (VALUES
+  (1, 'Sprout', 'Topfavorit'), (1, 'Ferment', 'Favorit'), (1, 'Kraxl', 'Favorit'), (1, 'Lumen', 'Favorit'),
+  (2, 'Kraxl', 'Topfavorit'), (2, 'Lumen', 'Favorit'), (3, 'Lumen', 'Topfavorit'), (3, 'Zwirn', 'Favorit'),
+  (3, 'Ferment', 'Favorit'), (3, 'Kraxl', 'Favorit'), (4, 'Zwirn', 'Topfavorit'), (4, 'Lumen', 'Favorit'),
+  (4, 'Kraxl', 'Favorit'), (5, 'Lumen', 'Topfavorit'), (5, 'Kraxl', 'Favorit'), (5, 'Zwirn', 'Favorit'),
+  (6, 'Sprout', 'Topfavorit'), (6, 'Ferment', 'Favorit'), (6, 'Zwirn', 'Favorit'), (6, 'Kraxl', 'Favorit'),
+  (7, 'Kraxl', 'Topfavorit'), (7, 'Ferment', 'Favorit'), (7, 'Sprout', 'Favorit'), (7, 'Lumen', 'Favorit'),
+  (8, 'Lumen', 'Topfavorit'), (8, 'Kraxl', 'Favorit'), (8, 'Sprout', 'Favorit'), (8, 'Zwirn', 'Favorit'),
+  (9, 'Sprout', 'Topfavorit'), (9, 'Kraxl', 'Favorit'), (9, 'Ferment', 'Favorit'), (9, 'Zwirn', 'Favorit'),
+  (10, 'Ferment', 'Topfavorit'), (10, 'Zwirn', 'Favorit'), (11, 'Kraxl', 'Topfavorit'), (11, 'Lumen', 'Favorit'),
+  (12, 'Sprout', 'Topfavorit'), (12, 'Lumen', 'Favorit')) x
+JOIN (SELECT id, stage_id, ROW_NUMBER() OVER (PARTITION BY stage_id ORDER BY id) AS n FROM voter) v ON v.stage_id = seed.stage_id AND v.n = x.column1
+JOIN team t ON t.contest_id = seed.contest_id AND t.title = x.column2
+JOIN vote_option o ON o.stage_id = seed.stage_id AND o.name = x.column3;
+UPDATE stage SET current_team_id = (SELECT t.id FROM team t, seed WHERE t.contest_id = seed.contest_id AND t.title = 'Kraxl') WHERE id = (SELECT stage_id FROM seed);
+
 
 DROP TABLE seed;
 COMMIT;

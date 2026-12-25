@@ -22,6 +22,9 @@ function redirectToLogin(): Promise<never> {
   return new Promise<never>(() => {}) // the page is navigating away
 }
 
+/** A request that takes longer counts as a connection error (it may still reach the server, like a lost response). */
+const timeoutMs = 15000
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'X-JuryVote': '1' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -33,9 +36,10 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       headers,
       credentials: 'same-origin',
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
     })
   } catch {
-    // Connection refused or dropped: status 0, so it is never mistaken for a session error.
+    // Connection refused, dropped or timed out: status 0, so it is never mistaken for a session error.
     throw new ApiError(0, 'Network error: the server could not be reached.')
   }
 

@@ -630,7 +630,10 @@ type StageStore(db: SqliteConnectionFactory) =
         member _.Close(stageId, advancing, at) =
             task {
                 use! conn = db.OpenAsync()
+                // BEGIN IMMEDIATE: holds the write lock from here, so votes wait and then see the stage closed.
                 use tx = conn.BeginTransaction()
+                // Before this transaction writes anything: the callback reads through other connections.
+                let! advancing = advancing ()
                 let at = Time.toDb at
 
                 let! closed =
@@ -898,6 +901,18 @@ type JurorStore(db: SqliteConnectionFactory) =
                 return active = 1L
             }
 
+/// SQL condition: the stage of @voterId / @jurorId takes votes at @at (open, not closed, before its closing time).
+/// Part of the writing statement, so a vote can't slip in after the stage closed (see StageStore.Close).
+module private TakesVotes =
+    let private stageOpen =
+        "s.opened_at IS NOT NULL AND s.closed_at IS NULL AND (s.closes_at IS NULL OR s.closes_at > @at)"
+
+    let voter =
+        $"EXISTS (SELECT 1 FROM voter v JOIN stage s ON s.id = v.stage_id WHERE v.id = @voterId AND {stageOpen})"
+
+    let juror =
+        $"EXISTS (SELECT 1 FROM juror j JOIN stage s ON s.id = j.stage_id WHERE j.id = @jurorId AND {stageOpen})"
+
 type VoteStore(db: SqliteConnectionFactory) =
     interface IVoteStore with
         member _.ForStage stageId =
@@ -932,20 +947,21 @@ type VoteStore(db: SqliteConnectionFactory) =
             task {
                 use! conn = db.OpenAsync()
 
-                let! _ =
+                let! changed =
                     conn.ExecuteAsync(
-                        """INSERT INTO vote (juror_id, team_id, criterion_id, score, updated_at)
-                           VALUES (@jurorId, @teamId, @criterionId, @score, @updatedAt)
-                           ON CONFLICT (juror_id, team_id, criterion_id)
-                           DO UPDATE SET score = excluded.score, updated_at = excluded.updated_at;""",
+                        $"""INSERT INTO vote (juror_id, team_id, criterion_id, score, updated_at)
+                            SELECT @jurorId, @teamId, @criterionId, @score, @at
+                            WHERE {TakesVotes.juror}
+                            ON CONFLICT (juror_id, team_id, criterion_id)
+                            DO UPDATE SET score = excluded.score, updated_at = excluded.updated_at;""",
                         {| jurorId = vote.JurorId
                            teamId = vote.TeamId
                            criterionId = vote.CriterionId
                            score = vote.Score
-                           updatedAt = Time.toDb at |}
+                           at = Time.toDb at |}
                     )
 
-                ()
+                return changed = 1
             }
 
 type PairingStore(db: SqliteConnectionFactory) =
@@ -1103,34 +1119,44 @@ type PublicVoteStore(db: SqliteConnectionFactory) =
         member _.Set(voterId, teamId, optionId, maxCount, at) =
             task {
                 use! conn = db.OpenAsync()
+                let at = Time.toDb at
 
-                match optionId with
-                | None ->
-                    let! _ =
+                // SQLite takes the write lock when a writing statement starts, so each statement below checks and
+                // writes without a parallel request in between.
+                let! changed =
+                    match optionId with
+                    | None ->
                         conn.ExecuteAsync(
-                            "DELETE FROM public_vote WHERE voter_id = @voterId AND team_id = @teamId;",
-                            {| voterId = voterId; teamId = teamId |}
+                            $"DELETE FROM public_vote WHERE voter_id = @voterId AND team_id = @teamId AND {TakesVotes.voter};",
+                            {| voterId = voterId; teamId = teamId; at = at |}
                         )
-
-                    return true
-                | Some optionId ->
-                    // One statement, so the count check and the write can't interleave with a parallel request.
-                    let! changed =
+                    | Some optionId ->
                         conn.ExecuteAsync(
-                            """INSERT INTO public_vote (voter_id, team_id, option_id, updated_at)
-                               SELECT @voterId, @teamId, @optionId, @at
-                               WHERE (SELECT COUNT(*) FROM public_vote
-                                      WHERE voter_id = @voterId AND option_id = @optionId AND team_id <> @teamId) < @maxCount
-                               ON CONFLICT (voter_id, team_id)
-                               DO UPDATE SET option_id = excluded.option_id, updated_at = excluded.updated_at;""",
+                            $"""INSERT INTO public_vote (voter_id, team_id, option_id, updated_at)
+                                SELECT @voterId, @teamId, @optionId, @at
+                                WHERE {TakesVotes.voter}
+                                  AND (SELECT COUNT(*) FROM public_vote
+                                       WHERE voter_id = @voterId AND option_id = @optionId AND team_id <> @teamId) < @maxCount
+                                ON CONFLICT (voter_id, team_id)
+                                DO UPDATE SET option_id = excluded.option_id, updated_at = excluded.updated_at;""",
                             {| voterId = voterId
                                teamId = teamId
                                optionId = optionId
                                maxCount = maxCount
-                               at = Time.toDb at |}
+                               at = at |}
                         )
 
-                    return changed = 1
+                if changed = 1 then
+                    return Saved
+                else
+                    // Nothing written: find out why (only for the answer; the decision was atomic).
+                    let! takesVotes =
+                        conn.ExecuteScalarAsync<bool>($"SELECT {TakesVotes.voter};", {| voterId = voterId; at = at |})
+
+                    return
+                        if not takesVotes then NotTakingVotes
+                        elif optionId.IsNone then Saved // there was no vote to remove
+                        else LimitReached
             }
 
 type AccessCodeStore(db: SqliteConnectionFactory) =

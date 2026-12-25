@@ -1,4 +1,5 @@
-/// Test environment: real stores on a private in-memory SQLite database, fake clock and codes.
+/// Test environment: real stores on a private in-memory SQLite database (or a temporary file for concurrency
+/// tests), fake clock and codes.
 module JuryVote.Tests.TestDb
 
 open System
@@ -39,14 +40,22 @@ type Env =
       Pairing: PairingService
       Public: PublicVotingService
       Sessions: IJurorSessionCheck
-      KeepAlive: SqliteConnection }
+      KeepAlive: SqliteConnection
+      /// The database file, if not in memory: deleted on Dispose.
+      File: string option }
 
     interface IDisposable with
-        member e.Dispose() = e.KeepAlive.Dispose()
+        member e.Dispose() =
+            e.KeepAlive.Dispose()
 
-let create () =
-    // A shared-cache in-memory database lives as long as one connection to it is open.
-    let connectionString = $"Data Source=test-{Guid.NewGuid():N};Mode=Memory;Cache=Shared"
+            e.File
+            |> Option.iter (fun file ->
+                SqliteConnection.ClearAllPools()
+
+                for f in [ file; file + "-wal"; file + "-shm" ] do
+                    IO.File.Delete f)
+
+let private createOn (connectionString: string) (file: string option) =
     let keepAlive = new SqliteConnection(connectionString)
     keepAlive.Open()
     let db = SqliteConnectionFactory connectionString
@@ -68,7 +77,18 @@ let create () =
       Pairing = PairingService(PairingStore db, stages, codes, clock)
       Public = PublicVotingService(stages, publicVotes, AccessCodeStore db, codes, clock)
       Sessions = jurors
-      KeepAlive = keepAlive }
+      KeepAlive = keepAlive
+      File = file }
+
+let create () =
+    // A shared-cache in-memory database lives as long as one connection to it is open.
+    createOn $"Data Source=test-{Guid.NewGuid():N};Mode=Memory;Cache=Shared" None
+
+/// A database file in WAL mode, like production: parallel connections really run in parallel (the in-memory shared
+/// cache serializes them differently), so races show up.
+let createOnFile () =
+    let file = IO.Path.Combine(IO.Path.GetTempPath(), $"juryvote-test-{Guid.NewGuid():N}.db")
+    createOn $"Data Source={file}" (Some file)
 
 let expectOk (result: Result<'T, AppError>) =
     match result with
@@ -171,7 +191,7 @@ let teamAsInput (t: Team) : TeamInput =
       Subtitle = t.Subtitle }
 
 /// testTask with a fresh environment.
-let testEnv name (body: Env -> Task<unit>) =
+let private testOn (create: unit -> Env) name (body: Env -> Task<unit>) =
     testTask name {
         let env = create ()
 
@@ -180,3 +200,8 @@ let testEnv name (body: Env -> Task<unit>) =
         finally
             (env :> IDisposable).Dispose()
     }
+
+let testEnv name body = testOn create name body
+
+/// Like testEnv, on a database file (see createOnFile).
+let testFileEnv name body = testOn createOnFile name body
