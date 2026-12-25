@@ -172,6 +172,7 @@ let addApp (services: IServiceCollection) (connectionString: string) =
     services.AddSingleton<TimeProvider>(TimeProvider.System) |> ignore
     services.AddSingleton<ContestService>() |> ignore
     services.AddSingleton<StageService>() |> ignore
+    services.AddHostedService<StageCloser>() |> ignore
     services.AddSingleton<VotingService>() |> ignore
     services.AddSingleton<PairingService>() |> ignore
 

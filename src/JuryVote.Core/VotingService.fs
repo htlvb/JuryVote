@@ -21,7 +21,9 @@ type VotingService(jurors: IJurorStore, stages: IStageStore, votes: IVoteStore, 
             let! juror = juror |> Result.requireSome (NotFound "Jury member not found.")
             let! details = stages.Get juror.StageId
             let! details = details |> Result.requireSome (NotFound "Stage not found.")
-            do! details.Stage.IsOpen |> Result.requireTrue (Conflict "The stage has closed.")
+            // The closing time counts even if the periodic closing hasn't run yet.
+            let due = details.Stage.ClosesAt |> Option.exists (fun at -> at <= clock.GetUtcNow())
+            do! (details.Stage.IsCurrent && not due) |> Result.requireTrue (Conflict "The stage has closed.")
             return juror, details
         }
 

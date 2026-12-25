@@ -55,6 +55,29 @@ type AdminContestsController(contests: ContestService) =
             return this.RespondEmpty result
         }
 
+    /// Appends a jury stage.
+    [<HttpPost("{id:long}/stages")>]
+    member this.AddStage(id: int64, [<FromBody>] request: Dtos.NameRequest) =
+        task {
+            let! result = contests.AddStage(id, request.Name)
+            return this.Respond(result, fun stageId -> box {| id = stageId |})
+        }
+
+    [<HttpDelete("{id:long}/stages/{stageId:long}")>]
+    member this.DeleteStage(id: int64, stageId: int64) =
+        task {
+            let! result = contests.DeleteStage(id, stageId)
+            return this.RespondEmpty result
+        }
+
+    /// Moves a stage that hasn't opened one place up (offset -1) or down (+1).
+    [<HttpPost("{id:long}/stages/{stageId:long}/move")>]
+    member this.MoveStage(id: int64, stageId: int64, [<FromBody>] request: Dtos.MoveRequest) =
+        task {
+            let! result = contests.MoveStage(id, stageId, request.Offset)
+            return this.RespondEmpty result
+        }
+
     [<HttpDelete("{id:long}")>]
     member this.Delete(id: int64) =
         task {

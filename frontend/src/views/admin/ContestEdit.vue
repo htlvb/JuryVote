@@ -20,9 +20,9 @@ const teamsEditable = computed(() => editable.value && !contest.value?.teamsLock
 /** The open stage, or the last one once the contest has ended. */
 const currentStage = computed(() => {
   const stages = contest.value?.stages ?? []
-  return stages.find((s) => s.status === 'open') ?? [...stages].reverse().find((s) => s.status === 'closed')
+  return stages.find((s) => s.status === 'open' || s.status === 'running') ?? [...stages].reverse().find((s) => s.status === 'closed')
 })
-const statusLabel = (s: StageOverview) => ({ planned: 'Not yet open', open: 'Open', closed: 'Closed' })[s.status]
+const statusLabel = (s: StageOverview) => ({ planned: 'Planned', open: 'Open', running: 'Running', closed: 'Closed' })[s.status]
 const ruleLabel = (s: StageOverview) => {
   const a = s.advancement
   switch (a.rule) {
@@ -65,6 +65,21 @@ async function run(action: () => Promise<unknown>, success: string) {
 }
 
 const base = computed(() => `/api/admin/contests/${props.id}`)
+
+const newStageName = ref('')
+const addStage = () =>
+  run(async () => {
+    await api.post(`${base.value}/stages`, { name: newStageName.value })
+    newStageName.value = ''
+  }, 'Stage added. Set its criteria and rule on the stage page.')
+const moveStage = (s: StageOverview, offset: number) =>
+  run(() => api.post(`${base.value}/stages/${s.id}/move`, { offset }), 'Stage moved.')
+function deleteStage(s: StageOverview) {
+  if (!confirm(`Delete the stage “${s.name}” with its criteria?`)) return
+  void run(() => api.del(`${base.value}/stages/${s.id}`), 'Stage deleted.')
+}
+const canMove = (s: StageOverview, offset: number) =>
+  s.status === 'planned' && contest.value?.stages.find((x) => x.position === s.position + offset)?.status === 'planned'
 
 const saveName = () => run(() => api.put(`${base.value}/name`, { name: name.value }), 'Name saved.')
 const saveTeams = () => run(() => api.put(`${base.value}/teams`, { teams: teams.value }), 'Teams saved.')
@@ -158,9 +173,22 @@ watch(() => props.id, load, { immediate: true })
               · <EntityIcon kind="team" /> {{ s.teamCount }} · <EntityIcon kind="juror" /> {{ s.jurorCount }}
             </template>
             <template v-if="s.position < contest.stages.length"> · {{ ruleLabel(s) }}</template>
+            <template v-if="s.closesAt && s.status !== 'closed'"> · closes {{ fmtDate(s.closesAt) }}</template>
+          </span>
+          <span v-if="editable && s.status === 'planned'" class="row-actions">
+            <button type="button" title="Move up" :disabled="!canMove(s, -1)" @click="moveStage(s, -1)">↑</button>
+            <button type="button" title="Move down" :disabled="!canMove(s, 1)" @click="moveStage(s, 1)">↓</button>
+            <button type="button" title="Delete" :disabled="contest.stages.length < 2" @click="deleteStage(s)">✕</button>
           </span>
         </li>
       </ol>
+      <form v-if="editable" class="row add-stage" @submit.prevent="addStage">
+        <input v-model="newStageName" placeholder="Name of a new stage (e.g. Final)" maxlength="100" required />
+        <button :disabled="!newStageName.trim()">+ Add stage</button>
+      </form>
+      <p class="muted small">
+        Stages run one after another. Closing a stage opens the next one with the teams its rule selects.
+      </p>
     </section>
   </template>
 </template>
@@ -238,6 +266,12 @@ watch(() => props.id, load, { immediate: true })
 }
 .stage-name {
   font-weight: 600;
+}
+.stage .row-actions button {
+  padding: 0.15rem 0.45rem;
+}
+.add-stage {
+  margin-top: 0.75rem;
 }
 .stage.planned .stage-name {
   font-weight: 400;

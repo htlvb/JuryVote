@@ -6,8 +6,22 @@ open FsToolkit.ErrorHandling
 type PresentationSlide =
     { Rank: int
       Team: Team
-      Total: float
-      Percent: float }
+      Points: float
+      Percent: float
+      /// The team goes on to the next stage (always false for the last stage).
+      Advances: bool }
+
+/// Results of a stage: its own scores, the (possibly combined) ranking and who advances.
+type StageResults =
+    { Details: StageDetails
+      Votes: Vote list
+      Scores: Scoring.Results
+      /// Best first.
+      Standings: Scoring.Standing list
+      /// Teams that go on (open stage: if it closed now; closed stage: the next stage's teams). Empty for the last stage.
+      Advancing: Set<int64>
+      /// Advancing teams that only advance because they are tied at the cut-off.
+      Tied: Set<int64> }
 
 /// Admin use cases around one stage: criteria, now pitching, jurors, closing, results.
 type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, clock: TimeProvider) =
@@ -21,7 +35,7 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
     let getOpen stageId =
         taskResult {
             let! details = getDetails stageId
-            do! details.Stage.IsOpen |> Result.requireTrue (Conflict "The stage isn't open.")
+            do! details.Stage.IsCurrent |> Result.requireTrue (Conflict "The stage isn't open.")
             return details
         }
 
@@ -34,6 +48,54 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
         task {
             let! stageVotes = votes.ForStage details.Stage.Id
             return stageVotes, Scoring.calculate details.Teams details.Criteria details.Jurors stageVotes
+        }
+
+    /// Own scores plus the ranking that combines the weighted earlier stages.
+    let evaluate (details: StageDetails) =
+        task {
+            let! stageVotes, scores = calculate details
+            let parts = ResizeArray()
+
+            for w in details.EffectiveWeights do
+                if w.SourceStageId = details.Stage.Id then
+                    parts.Add(w.SourceStageId, w.Weight, scores.Ranking |> List.map (fun t -> t.Team.Id, t.Percent) |> Map.ofList)
+                else
+                    match! stages.Get w.SourceStageId with
+                    | Some earlier ->
+                        let! _, earlierScores = calculate earlier
+
+                        parts.Add(
+                            w.SourceStageId,
+                            w.Weight,
+                            earlierScores.Ranking |> List.map (fun t -> t.Team.Id, t.Percent) |> Map.ofList
+                        )
+                    | None -> ()
+
+            let standings = Scoring.standings scores.Ranking (List.ofSeq parts)
+
+            let advancing, tied =
+                if details.IsLast then
+                    Set.empty, Set.empty
+                elif details.Stage.Status = Closed then
+                    set details.NextTeamIds, Set.empty
+                else
+                    let rule = details.Stage.Advancement
+                    Scoring.advancing rule standings |> List.map _.Id |> set, Scoring.tiedAtCutoff rule standings
+
+            return
+                { Details = details
+                  Votes = stageVotes
+                  Scores = scores
+                  Standings = standings
+                  Advancing = advancing
+                  Tied = tied }
+        }
+
+    let close (details: StageDetails) (at: DateTimeOffset) =
+        task {
+            let! results = evaluate details
+            let advancing = Scoring.advancing details.Stage.Advancement results.Standings
+            do! stages.Close(details.Stage.Id, advancing |> List.map _.Id, at)
         }
 
     member _.Get(stageId: int64) = getDetails stageId
@@ -93,9 +155,82 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
     member _.Close(stageId: int64) =
         taskResult {
             let! details = getOpen stageId
-            let! _, results = calculate details
-            let advancing = Scoring.advancing details.Stage.Advancement results.Ranking
-            do! stages.Close(stageId, advancing |> List.map _.Id, clock.GetUtcNow())
+            do! close details (clock.GetUtcNow())
+        }
+
+    /// Closes the open stages whose closing time has come. Called periodically.
+    member _.CloseDue() =
+        task {
+            let! due = stages.DueToClose(clock.GetUtcNow())
+
+            for stageId in due do
+                match! stages.Get stageId with
+                // Recorded at the scheduled time, not when this periodic check happened to run.
+                | Some details when details.Stage.IsCurrent ->
+                    do! close details (details.Stage.ClosesAt |> Option.defaultWith clock.GetUtcNow)
+                | _ -> ()
+
+            return due.Length
+        }
+
+    /// Name, advancement rule and weights can change until the stage closes; the closing time only until it runs.
+    member _.SaveSettings(stageId: int64, settings: StageSettings) =
+        taskResult {
+            let! details = getDetails stageId
+            do! details.Contest.IsOpen |> Result.requireTrue (Conflict "The contest has ended.")
+            do! (details.Stage.Status <> Closed) |> Result.requireTrue (Conflict "The stage is closed.")
+            let! name = Validation.stageName settings.Name
+            let! advancement = Validation.advancement settings.Advancement
+
+            match details.Stage.Status, settings.ClosesAt with
+            | Running, closesAt ->
+                do!
+                    (closesAt = details.Stage.ClosesAt)
+                    |> Result.requireTrue (Conflict "The closing time can't change once jury members have joined.")
+            | _, Some at ->
+                do! (at > clock.GetUtcNow()) |> Result.requireTrue (Invalid "The closing time must be in the future.")
+            | _, None -> ()
+
+            let allowed = details.Stage.Id :: (details.EarlierStages |> List.map _.Id) |> set
+            do! Validation.weights (settings.Weights |> List.map _.Weight)
+
+            do!
+                settings.Weights
+                |> List.forall (fun w -> allowed.Contains w.SourceStageId)
+                |> Result.requireTrue (Invalid "A stage can only count itself and earlier stages.")
+
+            do! Validation.knownIds "stage" (List.ofSeq allowed) (settings.Weights |> List.map _.SourceStageId)
+
+            // Only the stage itself at 100 % is the default: stored as no weights.
+            let weights =
+                match settings.Weights |> List.filter (fun w -> w.Weight > 0.0) with
+                | [ w ] when w.SourceStageId = stageId -> []
+                | ws -> ws
+
+            do!
+                stages.SaveSettings(
+                    stageId,
+                    { Name = name
+                      ClosesAt = settings.ClosesAt
+                      Advancement = advancement
+                      Weights = weights }
+                )
+        }
+
+    /// Changes the teams of an opened later stage (e.g. a wildcard from the previous stage, or a team that withdrew)
+    /// until the stage's first juror joins. The first stage's teams are the contest's teams.
+    member _.SaveTeams(stageId: int64, teamIds: int64 list) =
+        taskResult {
+            let! details = getOpen stageId
+            do! (details.Stage.Position > 1) |> Result.requireTrue (Conflict "The first stage has all teams of the contest.")
+
+            do!
+                not details.IsStructureLocked
+                |> Result.requireTrue (Conflict "Teams are fixed once jury members have been added.")
+
+            do! (not teamIds.IsEmpty) |> Result.requireTrue (Invalid "A stage needs at least one team.")
+            do! Validation.knownIds "team" (details.PreviousTeams |> List.map _.Id) teamIds
+            do! stages.SaveTeams(stageId, teamIds)
         }
 
     member _.RenameJuror(stageId: int64, jurorId: int64, name: string) =
@@ -116,8 +251,8 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
     member _.Results(stageId: int64) =
         taskResult {
             let! details = getDetails stageId
-            let! stageVotes, results = calculate details
-            return details, stageVotes, results
+            let! results = evaluate details
+            return results
         }
 
     /// Slides from last rank to first. Only for closed stages.
@@ -129,16 +264,17 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
                 (details.Stage.Status = Closed)
                 |> Result.requireTrue (Conflict "The presentation is only available once the stage has closed.")
 
-            let! _, results = calculate details
+            let! results = evaluate details
 
             let slides =
-                results.Ranking
+                results.Standings
                 |> List.rev
-                |> List.map (fun t ->
-                    { Rank = t.Rank
-                      Team = t.Team
-                      Total = t.Total
-                      Percent = t.Percent })
+                |> List.map (fun s ->
+                    { Rank = s.Rank
+                      Team = s.Team
+                      Points = s.Points
+                      Percent = s.Percent
+                      Advances = results.Advancing.Contains s.Team.Id })
 
-            return details, results.MaxTotal, slides
+            return details, results.Scores.MaxTotal, slides
         }

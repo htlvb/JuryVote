@@ -117,14 +117,12 @@ let tests =
               Expect.equal results.MissingVotes 5 "0 + 2 + 1 + 2"
           }
           test "advancing teams follow the rule; ties at the cut-off all advance" {
-              let score title total percent rank : TeamScore =
-                  { Team = { Id = 0L; Title = title; Subtitle = "" }
+              let score title points percent rank : Standing =
+                  { Team = { Id = int64 (int (char title) - 64); Title = title; Subtitle = "" }
                     Rank = rank
-                    Total = total
+                    Points = points
                     Percent = percent
-                    Criteria = []
-                    JurorsVoted = 0
-                    JurorsComplete = 0 }
+                    Parts = [] }
 
               let ranking = [ score "A" 10.0 100.0 1; score "B" 6.0 60.0 2; score "C" 6.0 60.0 2; score "D" 2.0 20.0 4 ]
               let titles rule = Scoring.advancing rule ranking |> List.map _.Title
@@ -134,4 +132,29 @@ let tests =
               Expect.equal (titles (TopN 10)) [ "A"; "B"; "C"; "D" ] "more than there are"
               Expect.equal (titles (MinPoints 6.0)) [ "A"; "B"; "C" ] "at least 6 points"
               Expect.equal (titles (MinPercent 61.0)) [ "A" ] "at least 61 %"
+              Expect.equal (Scoring.tiedAtCutoff (TopN 2) ranking) (set [ 2L; 3L ]) "B and C share the cut-off"
+              Expect.isEmpty (Scoring.tiedAtCutoff (TopN 1) ranking) "no tie at the top"
+          }
+
+          test "standings combine weighted stage results; without weights they follow this stage's percent" {
+              let team id : Team = { Id = id; Title = $"T{id}"; Subtitle = "" }
+
+              let score id total percent : TeamScore =
+                  { Team = team id
+                    Rank = 0
+                    Total = total
+                    Percent = percent
+                    Criteria = []
+                    JurorsVoted = 0
+                    JurorsComplete = 0 }
+
+              let own = [ score 1L 8.0 80.0; score 2L 6.0 60.0 ]
+              let alone = Scoring.standings own [ 20L, 100.0, Map [ 1L, 80.0; 2L, 60.0 ] ]
+              Expect.equal (alone |> List.map (fun s -> s.Team.Id, s.Rank, s.Percent)) [ 1L, 1, 80.0; 2L, 2, 60.0 ] "own %"
+
+              // Earlier stage: team 2 was far better. 50/50 turns the ranking around.
+              let combined = Scoring.standings own [ 10L, 50.0, Map [ 1L, 20.0; 2L, 100.0 ]; 20L, 50.0, Map [ 1L, 80.0; 2L, 60.0 ] ]
+              Expect.equal (combined |> List.map (fun s -> s.Team.Id, s.Rank, s.Percent)) [ 2L, 1, 80.0; 1L, 2, 50.0 ] "combined"
+              Expect.equal combined[0].Points 6.0 "points stay this stage's"
+              Expect.equal combined[0].Parts [ 10L, 100.0; 20L, 60.0 ] "parts"
           } ]

@@ -34,9 +34,14 @@ type Advancement =
     | MinPoints of float
     | MinPercent of float
 
+/// Planned → Open → Running → Closed.
 type StageStatus =
+    /// Waits for the stage before it to close.
     | Planned
+    /// Current stage without participants yet: teams, criteria ranges and the closing mode can still change.
     | Open
+    /// Current stage with at least one participant (juror; later also voters): its structure is fixed.
+    | Running
     | Closed
 
 type Stage =
@@ -51,15 +56,27 @@ type Stage =
       Advancement: Advancement
       OpenedAt: DateTimeOffset option
       ClosedAt: DateTimeOffset option
-      CurrentTeamId: int64 option }
+      CurrentTeamId: int64 option
+      /// At least one juror has joined the stage.
+      HasParticipants: bool }
 
     member s.Status =
         match s.OpenedAt, s.ClosedAt with
         | None, _ -> Planned
-        | Some _, None -> Open
         | Some _, Some _ -> Closed
+        | Some _, None when s.HasParticipants -> Running
+        | Some _, None -> Open
 
-    member s.IsOpen = s.Status = Open
+    /// The contest's current stage (Open or Running): takes jurors and votes, can be closed.
+    member s.IsCurrent =
+        match s.Status with
+        | Open
+        | Running -> true
+        | Planned
+        | Closed -> false
+
+/// Share (in %) of a stage's result in the ranking of the stage that owns the weight.
+type StageWeight = { SourceStageId: int64; Weight: float }
 
 type Juror =
     { Id: int64
@@ -85,10 +102,10 @@ type ContestDetails =
       Teams: Team list
       Stages: StageOverview list }
 
-    /// The contest's teams are fixed once the first stage has participants or is closed.
+    /// The contest's teams are fixed once the first stage is running (or closed).
     member d.AreTeamsLocked =
         match d.Stages with
-        | first :: _ -> first.JurorCount > 0 || first.Stage.Status = Closed
+        | first :: _ -> first.Stage.Status = Running || first.Stage.Status = Closed
         | [] -> false
 
 /// A stage with its teams (pitch order), criteria (display order) and jurors.
@@ -99,10 +116,31 @@ type StageDetails =
       StageCount: int
       Teams: Team list
       Criteria: Criterion list
-      Jurors: Juror list }
+      Jurors: Juror list
+      /// Empty: only the stage itself counts.
+      Weights: StageWeight list
+      /// The stages before this one, in order.
+      EarlierStages: Stage list
+      /// Teams of the previous stage (empty for the first stage).
+      PreviousTeams: Team list
+      /// Teams of the next stage once it has opened (empty otherwise).
+      NextTeamIds: int64 list
+      /// The stage after this one, if any.
+      NextStage: Stage option }
 
-    /// Teams, criteria ranges and the set of criteria are fixed once the stage has participants.
-    member d.IsStructureLocked = not d.Jurors.IsEmpty
+    /// Weights with the default (100 % for the stage itself) filled in.
+    member d.EffectiveWeights =
+        if d.Weights.IsEmpty then
+            [ { SourceStageId = d.Stage.Id; Weight = 100.0 } ]
+        else
+            d.Weights
+
+    /// True if earlier stages count towards this stage's ranking.
+    member d.IsCombined =
+        d.EffectiveWeights |> List.exists (fun w -> w.SourceStageId <> d.Stage.Id && w.Weight > 0.0)
+
+    /// Teams, criteria ranges, the set of criteria and the closing mode are fixed once the stage is running.
+    member d.IsStructureLocked = d.Stage.HasParticipants
 
     member d.IsLast = d.Stage.Position = d.StageCount
 
@@ -140,7 +178,17 @@ type StageInput =
       Kind: StageKind
       ClosesAt: DateTimeOffset option
       Advancement: Advancement
-      Criteria: CriterionInput list }
+      Criteria: CriterionInput list
+      /// (1-based position of a stage of the same contest, weight in %); empty: only the stage itself counts.
+      Weights: (int * float) list }
+
+/// Settings of an existing stage.
+type StageSettings =
+    { Name: string
+      ClosesAt: DateTimeOffset option
+      Advancement: Advancement
+      /// Empty: only the stage itself counts.
+      Weights: StageWeight list }
 
 type AppError =
     | NotFound of string

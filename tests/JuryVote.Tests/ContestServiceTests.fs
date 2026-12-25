@@ -165,7 +165,7 @@ let tests =
                   let! bobActive = env.Sessions.IsActive bob
                   Expect.isTrue bobActive "juror of the other contest"
                   let! r = env.Stages.Results other.Stage.Id
-                  let _, votes, _ = expectOk r
+                  let votes = (expectOk r).Votes
                   Expect.equal votes.Length 1 "other contest's votes stay"
                   let! check = env.Pairing.Check pending
                   expectOk check // pending codes aren't tied to a contest

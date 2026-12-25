@@ -66,6 +66,13 @@ type ContestDto =
       Teams: TeamDto array
       Stages: StageOverviewDto array }
 
+type WeightDto = { StageId: int64; Weight: float }
+
+type StageRefDto =
+    { Id: int64
+      Position: int
+      Name: string }
+
 type StageDto =
     { Id: int64
       ContestId: int64
@@ -86,7 +93,14 @@ type StageDto =
       StructureLocked: bool
       Teams: TeamDto array
       Criteria: CriterionDto array
-      Jurors: JurorDto array }
+      Jurors: JurorDto array
+      /// Effective weights (at least the stage itself), in stage order.
+      Weights: WeightDto array
+      EarlierStages: StageRefDto array
+      PreviousStage: StageRefDto option
+      NextStage: StageRefDto option
+      /// Teams of the previous stage: the ones an opened later stage can be given.
+      PreviousTeams: TeamDto array }
 
 /// An open jury stage that devices can be paired with.
 type PairingTargetDto =
@@ -106,13 +120,25 @@ type CriterionAverageDto =
       Average: float option
       VoteCount: int }
 
+type StagePartDto = { StageId: int64; Percent: float }
+
 type TeamScoreDto =
     { TeamId: int64
       Title: string
       Subtitle: string
+      /// Rank in the stage's ranking (combined with earlier stages if weights are set).
       Rank: int
+      /// This stage's points and % of the maximum.
       Total: float
       Percent: float
+      /// Ranking value in %: only differs from Percent if earlier stages count.
+      RankingPercent: float
+      /// Result in % of each counted stage.
+      Parts: StagePartDto array
+      /// None for the last stage. Open stage: would advance if the stage closed now. Closed: advanced.
+      Advances: bool option
+      /// Only advances because of a tie at the cut-off.
+      Tied: bool
       JurorsVoted: int
       JurorsComplete: int
       Criteria: CriterionAverageDto array }
@@ -152,7 +178,8 @@ type SlideDto =
       Title: string
       Subtitle: string
       Total: float
-      Percent: float }
+      Percent: float
+      Advances: bool }
 
 type PresentationDto =
     { ContestId: int64
@@ -160,6 +187,9 @@ type PresentationDto =
       StageId: int64
       StageName: string
       StageCount: int
+      IsLast: bool
+      /// Earlier stages count towards the ranking: Percent is the combined value.
+      IsCombined: bool
       MaxTotal: float
       /// From last rank to first.
       Slides: SlideDto array }
@@ -216,6 +246,22 @@ type VoteRequest =
     { TeamId: int64
       CriterionId: int64
       Score: int }
+
+[<CLIMutable>]
+type WeightInputDto = { StageId: int64; Weight: float }
+
+[<CLIMutable>]
+type StageSettingsRequest =
+    { Name: string
+      ClosesAt: DateTimeOffset option
+      Advancement: AdvancementInputDto
+      Weights: WeightInputDto array }
+
+[<CLIMutable>]
+type StageTeamsRequest = { TeamIds: int64 array }
+
+[<CLIMutable>]
+type MoveRequest = { Offset: int }
 
 [<CLIMutable>]
 type RedeemPairingRequest = { StageId: int64; Name: string }
@@ -280,20 +326,23 @@ let stageInputs (xs: StageInputDto array) : Result<StageInput list, AppError> =
                   Kind = Jury
                   ClosesAt = s.ClosesAt
                   Advancement = advancementInput s.Advancement
-                  Criteria = criterionInputs s.Criteria }
+                  Criteria = criterionInputs s.Criteria
+                  Weights = [] }
         | "public" ->
             Ok
                 { Name = s.Name
                   Kind = Public
                   ClosesAt = s.ClosesAt
                   Advancement = advancementInput s.Advancement
-                  Criteria = [] }
+                  Criteria = []
+                  Weights = [] }
         | other -> Error(Invalid $"Unknown stage kind '{other}'."))
 
 let status (s: Stage) =
     match s.Status with
     | Planned -> "planned"
     | Open -> "open"
+    | Running -> "running"
     | Closed -> "closed"
 
 let team (t: Team) : TeamDto =
@@ -345,6 +394,11 @@ let contest (d: ContestDetails) : ContestDto =
               JurorCount = o.JurorCount })
         |> Array.ofList }
 
+let stageRef (s: Stage) : StageRefDto =
+    { Id = s.Id
+      Position = s.Position
+      Name = s.Name }
+
 let stage (d: StageDetails) : StageDto =
     { Id = d.Stage.Id
       ContestId = d.Contest.Id
@@ -370,7 +424,26 @@ let stage (d: StageDetails) : StageDto =
             { Id = j.Id
               Name = j.Name
               CreatedAt = j.CreatedAt })
-        |> Array.ofList }
+        |> Array.ofList
+      Weights =
+        d.EffectiveWeights
+        |> List.map (fun w ->
+            let dto: WeightDto = { StageId = w.SourceStageId; Weight = w.Weight }
+            dto)
+        |> Array.ofList
+      EarlierStages = d.EarlierStages |> List.map stageRef |> Array.ofList
+      PreviousStage = d.EarlierStages |> List.tryLast |> Option.map stageRef
+      NextStage = d.NextStage |> Option.map stageRef
+      PreviousTeams = d.PreviousTeams |> List.map team |> Array.ofList }
+
+let stageSettings (r: StageSettingsRequest) : StageSettings =
+    { Name = r.Name
+      ClosesAt = r.ClosesAt
+      Advancement = advancementInput r.Advancement
+      Weights =
+        r.Weights
+        |> arrayOrEmpty
+        |> List.map (fun w -> { SourceStageId = w.StageId; Weight = w.Weight }) }
 
 let pairingTarget (c: Contest, s: Stage) : PairingTargetDto =
     { StageId = s.Id
@@ -378,19 +451,28 @@ let pairingTarget (c: Contest, s: Stage) : PairingTargetDto =
       ContestId = c.Id
       ContestName = c.Name }
 
-let results (d: StageDetails, votes: Vote list, r: Scoring.Results) : ResultsDto =
+let results (res: StageResults) : ResultsDto =
+    let d, votes, r = res.Details, res.Votes, res.Scores
+    let scores = r.Ranking |> List.map (fun t -> t.Team.Id, t) |> Map.ofList
+
     { Stage = stage d
       MaxTotal = r.MaxTotal
       MissingVotes = r.MissingVotes
       Ranking =
-        r.Ranking
-        |> List.map (fun t ->
+        res.Standings
+        |> List.map (fun s ->
+            let t = scores[s.Team.Id]
+
             { TeamId = t.Team.Id
               Title = t.Team.Title
               Subtitle = t.Team.Subtitle
-              Rank = t.Rank
+              Rank = s.Rank
               Total = t.Total
               Percent = t.Percent
+              RankingPercent = s.Percent
+              Parts = s.Parts |> List.map (fun (stageId, percent) -> { StageId = stageId; Percent = percent }) |> Array.ofList
+              Advances = if d.IsLast then None else Some(res.Advancing.Contains t.Team.Id)
+              Tied = res.Tied.Contains t.Team.Id
               JurorsVoted = t.JurorsVoted
               JurorsComplete = t.JurorsComplete
               Criteria =
@@ -444,6 +526,8 @@ let presentation (d: StageDetails, maxTotal: float, slides: PresentationSlide li
       StageId = d.Stage.Id
       StageName = d.Stage.Name
       StageCount = d.StageCount
+      IsLast = d.IsLast
+      IsCombined = d.IsCombined
       MaxTotal = maxTotal
       Slides =
         slides
@@ -451,6 +535,7 @@ let presentation (d: StageDetails, maxTotal: float, slides: PresentationSlide li
             { Rank = s.Rank
               Title = s.Team.Title
               Subtitle = s.Team.Subtitle
-              Total = s.Total
-              Percent = s.Percent })
+              Total = s.Points
+              Percent = s.Percent
+              Advances = s.Advances })
         |> Array.ofList }

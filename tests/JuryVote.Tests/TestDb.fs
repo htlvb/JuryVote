@@ -108,7 +108,8 @@ let juryStage name (criteria: CriterionInput list) : StageInput =
       Kind = Jury
       ClosesAt = None
       Advancement = AllTeams
-      Criteria = criteria }
+      Criteria = criteria
+      Weights = [] }
 
 let pitchCriteria = [ criterion "Innovation" 2.0 1 5; criterion "Fit" 1.0 0 10 ]
 

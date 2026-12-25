@@ -40,11 +40,15 @@ module Rows =
           OpenedAt: string
           ClosedAt: string
           CurrentTeamId: Nullable<int64>
+          HasParticipants: int64
           TeamCount: int64
           JurorCount: int64
           StageCount: int64
           ContestName: string
           ContestCreatedAt: string }
+
+    [<CLIMutable>]
+    type WeightRow = { SourceStageId: int64; Weight: float }
 
     [<CLIMutable>]
     type TeamRow =
@@ -120,7 +124,8 @@ module Rows =
           Advancement = advancementFromDb r.AdvanceRule r.AdvanceValue
           OpenedAt = Time.optionFromDb r.OpenedAt
           ClosedAt = Time.optionFromDb r.ClosedAt
-          CurrentTeamId = Option.ofNullable r.CurrentTeamId }
+          CurrentTeamId = Option.ofNullable r.CurrentTeamId
+          HasParticipants = r.HasParticipants <> 0L }
 
     let team (r: TeamRow) : Team =
         { Id = r.Id
@@ -149,7 +154,8 @@ module Rows =
 
 module private Sql =
     let stageColumns =
-        "s.id, s.contest_id, s.position, s.name, s.kind, s.closes_at, s.advance_rule, s.advance_value, s.opened_at, s.closed_at, s.current_team_id"
+        "s.id, s.contest_id, s.position, s.name, s.kind, s.closes_at, s.advance_rule, s.advance_value, s.opened_at, s.closed_at, s.current_team_id, "
+        + "EXISTS (SELECT 1 FROM juror pj WHERE pj.stage_id = s.id) AS has_participants"
 
 module private Sync =
     /// Deletes rows of the owner (contest or stage) missing from `keep`.
@@ -320,6 +326,8 @@ type ContestStore(db: SqliteConnectionFactory) =
                         tx
                     )
 
+                let ids = ResizeArray<int64>()
+
                 for i, s in List.indexed stages do
                     let rule, value = Rows.advancementToDb s.Advancement
 
@@ -338,7 +346,20 @@ type ContestStore(db: SqliteConnectionFactory) =
                             tx
                         )
 
+                    ids.Add stageId
                     do! Sync.saveCriteria conn tx stageId s.Criteria
+
+                    for position, weight in s.Weights do
+                        let! _ =
+                            conn.ExecuteAsync(
+                                "INSERT INTO stage_weight (stage_id, source_stage_id, weight) VALUES (@stageId, @sourceId, @weight);",
+                                {| stageId = stageId
+                                   sourceId = ids[position - 1]
+                                   weight = weight |},
+                                tx
+                            )
+
+                        ()
 
                 // After the stages: the first stage, now open, gets all teams.
                 do! Sync.saveTeams conn tx id teams
@@ -416,6 +437,45 @@ type StageStore(db: SqliteConnectionFactory) =
                             args
                         )
 
+                    let! weights =
+                        conn.QueryAsync<Rows.WeightRow>(
+                            """SELECT w.source_stage_id, w.weight FROM stage_weight w JOIN stage s ON s.id = w.source_stage_id
+                               WHERE w.stage_id = @id ORDER BY s.position;""",
+                            args
+                        )
+
+                    let siblings = {| contestId = row.ContestId; position = row.Position |}
+
+                    let! earlier =
+                        conn.QueryAsync<Rows.StageRow>(
+                            $"SELECT {Sql.stageColumns} FROM stage s WHERE s.contest_id = @contestId AND s.position < @position ORDER BY s.position;",
+                            siblings
+                        )
+
+                    let! previousTeams =
+                        conn.QueryAsync<Rows.TeamRow>(
+                            """SELECT t.id, t.title, t.subtitle
+                               FROM team t
+                               JOIN stage_team st ON st.team_id = t.id
+                               JOIN stage p ON p.id = st.stage_id
+                               WHERE p.contest_id = @contestId AND p.position = @position - 1
+                               ORDER BY t.sort_order, t.id;""",
+                            siblings
+                        )
+
+                    let! nextTeamIds =
+                        conn.QueryAsync<int64>(
+                            """SELECT st.team_id FROM stage_team st JOIN stage n ON n.id = st.stage_id
+                               WHERE n.contest_id = @contestId AND n.position = @position + 1 AND n.opened_at IS NOT NULL;""",
+                            siblings
+                        )
+
+                    let! next =
+                        conn.QueryAsync<Rows.StageRow>(
+                            $"SELECT {Sql.stageColumns} FROM stage s WHERE s.contest_id = @contestId AND s.position = @position + 1;",
+                            siblings
+                        )
+
                     return
                         Some
                             { Contest = Rows.contest contest
@@ -423,7 +483,15 @@ type StageStore(db: SqliteConnectionFactory) =
                               StageCount = int row.StageCount
                               Teams = teams |> Seq.map Rows.team |> List.ofSeq
                               Criteria = criteria |> Seq.map Rows.criterion |> List.ofSeq
-                              Jurors = jurors |> Seq.map Rows.juror |> List.ofSeq }
+                              Jurors = jurors |> Seq.map Rows.juror |> List.ofSeq
+                              Weights =
+                                weights
+                                |> Seq.map (fun w -> { SourceStageId = w.SourceStageId; Weight = w.Weight })
+                                |> List.ofSeq
+                              EarlierStages = earlier |> Seq.map Rows.stage |> List.ofSeq
+                              PreviousTeams = previousTeams |> Seq.map Rows.team |> List.ofSeq
+                              NextTeamIds = List.ofSeq nextTeamIds
+                              NextStage = next |> Seq.tryHead |> Option.map Rows.stage }
             }
 
         member _.OpenJuryStages() =
@@ -520,6 +588,172 @@ type StageStore(db: SqliteConnectionFactory) =
                         ()
 
                 tx.Commit()
+            }
+
+        member _.Add(contestId, stage) =
+            task {
+                use! conn = db.OpenAsync()
+                use tx = conn.BeginTransaction()
+                let rule, value = Rows.advancementToDb stage.Advancement
+
+                let! stageId =
+                    conn.ExecuteScalarAsync<int64>(
+                        """INSERT INTO stage (contest_id, position, name, kind, closes_at, advance_rule, advance_value)
+                           VALUES (@contestId, (SELECT COALESCE(MAX(position), 0) + 1 FROM stage WHERE contest_id = @contestId),
+                                   @name, @kind, @closesAt, @rule, @value)
+                           RETURNING id;""",
+                        {| contestId = contestId
+                           name = stage.Name
+                           kind = Rows.kindToDb stage.Kind
+                           closesAt = stage.ClosesAt |> Option.map Time.toDb |> Option.toObj
+                           rule = rule
+                           value = value |},
+                        tx
+                    )
+
+                do! Sync.saveCriteria conn tx stageId stage.Criteria
+                tx.Commit()
+                return stageId
+            }
+
+        member _.SaveSettings(stageId, settings) =
+            task {
+                use! conn = db.OpenAsync()
+                use tx = conn.BeginTransaction()
+                let rule, value = Rows.advancementToDb settings.Advancement
+
+                let! _ =
+                    conn.ExecuteAsync(
+                        """UPDATE stage SET name = @name, closes_at = @closesAt, advance_rule = @rule, advance_value = @value
+                           WHERE id = @id;""",
+                        {| id = stageId
+                           name = settings.Name
+                           closesAt = settings.ClosesAt |> Option.map Time.toDb |> Option.toObj
+                           rule = rule
+                           value = value |},
+                        tx
+                    )
+
+                let! _ = conn.ExecuteAsync("DELETE FROM stage_weight WHERE stage_id = @id;", {| id = stageId |}, tx)
+
+                for w in settings.Weights do
+                    let! _ =
+                        conn.ExecuteAsync(
+                            "INSERT INTO stage_weight (stage_id, source_stage_id, weight) VALUES (@stageId, @sourceId, @weight);",
+                            {| stageId = stageId
+                               sourceId = w.SourceStageId
+                               weight = w.Weight |},
+                            tx
+                        )
+
+                    ()
+
+                tx.Commit()
+            }
+
+        member _.Delete stageId =
+            task {
+                use! conn = db.OpenAsync()
+                use tx = conn.BeginTransaction()
+
+                let! row =
+                    conn.QuerySingleAsync<Rows.StageRow>(
+                        $"SELECT {Sql.stageColumns} FROM stage s WHERE s.id = @id;",
+                        {| id = stageId |},
+                        tx
+                    )
+
+                let! _ = conn.ExecuteAsync("DELETE FROM stage WHERE id = @id;", {| id = stageId |}, tx)
+
+                let! _ =
+                    conn.ExecuteAsync(
+                        "UPDATE stage SET position = position - 1 WHERE contest_id = @contestId AND position > @position;",
+                        {| contestId = row.ContestId
+                           position = row.Position |},
+                        tx
+                    )
+
+                tx.Commit()
+            }
+
+        member _.Move(stageId, position) =
+            task {
+                use! conn = db.OpenAsync()
+                use tx = conn.BeginTransaction()
+
+                let! row =
+                    conn.QuerySingleAsync<Rows.StageRow>(
+                        $"SELECT {Sql.stageColumns} FROM stage s WHERE s.id = @id;",
+                        {| id = stageId |},
+                        tx
+                    )
+
+                let! _ =
+                    conn.ExecuteAsync(
+                        "UPDATE stage SET position = @from WHERE contest_id = @contestId AND position = @to;",
+                        {| contestId = row.ContestId
+                           from = row.Position
+                           ``to`` = position |},
+                        tx
+                    )
+
+                let! _ = conn.ExecuteAsync("UPDATE stage SET position = @to WHERE id = @id;", {| id = stageId; ``to`` = position |}, tx)
+
+                // A stage can only count earlier stages: drop weights that now point forward.
+                let! _ =
+                    conn.ExecuteAsync(
+                        """DELETE FROM stage_weight
+                           WHERE stage_id IN (SELECT id FROM stage WHERE contest_id = @contestId)
+                             AND (SELECT position FROM stage WHERE id = source_stage_id)
+                                 > (SELECT position FROM stage WHERE id = stage_weight.stage_id);""",
+                        {| contestId = row.ContestId |},
+                        tx
+                    )
+
+                tx.Commit()
+            }
+
+        member _.SaveTeams(stageId, teamIds) =
+            task {
+                use! conn = db.OpenAsync()
+                use tx = conn.BeginTransaction()
+                let! _ = conn.ExecuteAsync("DELETE FROM stage_team WHERE stage_id = @id;", {| id = stageId |}, tx)
+
+                for teamId in teamIds do
+                    let! _ =
+                        conn.ExecuteAsync(
+                            "INSERT INTO stage_team (stage_id, team_id) VALUES (@stageId, @teamId);",
+                            {| stageId = stageId; teamId = teamId |},
+                            tx
+                        )
+
+                    ()
+
+                // "Now pitching" must stay one of the stage's teams.
+                let! _ =
+                    conn.ExecuteAsync(
+                        """UPDATE stage SET current_team_id = NULL
+                           WHERE id = @id AND current_team_id NOT IN (SELECT team_id FROM stage_team WHERE stage_id = @id);""",
+                        {| id = stageId |},
+                        tx
+                    )
+
+                tx.Commit()
+            }
+
+        member _.DueToClose now =
+            task {
+                use! conn = db.OpenAsync()
+
+                // closes_at is stored in UTC ISO format ("O", +00:00), so text comparison orders by time.
+                let! ids =
+                    conn.QueryAsync<int64>(
+                        """SELECT id FROM stage
+                           WHERE opened_at IS NOT NULL AND closed_at IS NULL AND closes_at IS NOT NULL AND closes_at <= @now;""",
+                        {| now = Time.toDb now |}
+                    )
+
+                return List.ofSeq ids
             }
 
 type JurorStore(db: SqliteConnectionFactory) =

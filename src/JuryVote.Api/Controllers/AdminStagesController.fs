@@ -32,6 +32,22 @@ type AdminStagesController(stages: StageService) =
             return this.RespondEmpty result
         }
 
+    [<HttpPut("{id:long}/settings")>]
+    member this.SaveSettings(id: int64, [<FromBody>] request: Dtos.StageSettingsRequest) =
+        task {
+            let! result = stages.SaveSettings(id, Dtos.stageSettings request)
+            return this.RespondEmpty result
+        }
+
+    /// Teams of an opened later stage, until its first juror joins.
+    [<HttpPut("{id:long}/teams")>]
+    member this.SaveTeams(id: int64, [<FromBody>] request: Dtos.StageTeamsRequest) =
+        task {
+            let teamIds = if isNull request.TeamIds then [] else List.ofArray request.TeamIds
+            let! result = stages.SaveTeams(id, teamIds)
+            return this.RespondEmpty result
+        }
+
     [<HttpPut("{id:long}/current-team")>]
     member this.SetCurrentTeam(id: int64, [<FromBody>] request: Dtos.CurrentTeamRequest) =
         task {

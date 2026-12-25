@@ -57,7 +57,7 @@ type PairingService(pairings: IPairingStore, stages: IStageStore, codes: ICodeGe
             let! name = Validation.jurorName name
             let! details = stages.Get stageId
             let! details = details |> Result.requireSome (NotFound "Stage not found.")
-            do! details.Stage.IsOpen |> Result.requireTrue (Conflict "The stage isn't open.")
+            do! details.Stage.IsCurrent |> Result.requireTrue (Conflict "The stage isn't open.")
             do! (details.Stage.Kind = Jury) |> Result.requireTrue (Invalid "Jury members can only join jury stages.")
 
             do!

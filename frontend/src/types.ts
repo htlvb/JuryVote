@@ -35,7 +35,8 @@ export interface ContestSummary {
 }
 
 export type StageKind = 'jury' | 'public'
-export type StageStatus = 'planned' | 'open' | 'closed'
+/** planned → open (current, no jury yet) → running (jury joined) → closed */
+export type StageStatus = 'planned' | 'open' | 'running' | 'closed'
 
 export interface Advancement {
   rule: 'all' | 'top' | 'minPoints' | 'minPercent'
@@ -67,6 +68,12 @@ export interface Contest {
   stages: StageOverview[]
 }
 
+export interface StageRef {
+  id: number
+  position: number
+  name: string
+}
+
 export interface Stage {
   id: number
   contestId: number
@@ -88,6 +95,13 @@ export interface Stage {
   teams: Team[]
   criteria: Criterion[]
   jurors: Juror[]
+  /** Effective weights in % (at least the stage itself), in stage order. */
+  weights: { stageId: number; weight: number }[]
+  earlierStages: StageRef[]
+  previousStage: StageRef | null
+  nextStage: StageRef | null
+  /** Teams of the previous stage: the ones an opened later stage can be given. */
+  previousTeams: Team[]
 }
 
 /** An open jury stage that devices can be paired with. */
@@ -109,9 +123,18 @@ export interface TeamScore {
   teamId: number
   title: string
   subtitle: string
+  /** Rank in the stage's ranking (combined with earlier stages if weights are set). */
   rank: number
+  /** This stage's points and % of the maximum. */
   total: number
   percent: number
+  /** Ranking value in %; differs from percent only if earlier stages count. */
+  rankingPercent: number
+  parts: { stageId: number; percent: number }[]
+  /** null for the last stage. Open stage: would advance if it closed now. Closed: advanced. */
+  advances: boolean | null
+  /** Only advances because of a tie at the cut-off. */
+  tied: boolean
   jurorsVoted: number
   jurorsComplete: number
   criteria: { criterionId: number; average: number | null; voteCount: number }[]
@@ -151,8 +174,11 @@ export interface Presentation {
   stageId: number
   stageName: string
   stageCount: number
+  isLast: boolean
+  /** Earlier stages count: percent is the combined ranking value. */
+  isCombined: boolean
   maxTotal: number
-  slides: { rank: number; title: string; subtitle: string; total: number; percent: number }[]
+  slides: { rank: number; title: string; subtitle: string; total: number; percent: number; advances: boolean }[]
 }
 
 export type PairingStatus = { status: 'none' } | { status: 'paired' } | { status: 'pending'; code: string }

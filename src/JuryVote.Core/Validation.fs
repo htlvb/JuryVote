@@ -80,6 +80,15 @@ let stage (s: StageInput) =
                 Criteria = criteria |> List.map (fun c -> { c with Id = None }) }
     }
 
+/// Weights must not be negative and must add up to 100 %.
+let weights (ws: float list) =
+    if ws |> List.exists (fun w -> Double.IsNaN w || w < 0.0) then
+        Error(Invalid "Weights must not be negative.")
+    elif not ws.IsEmpty && abs (List.sum ws - 100.0) > 0.01 then
+        Error(Invalid "The weights must add up to 100 %.")
+    else
+        Ok()
+
 /// All ids must exist in the contest and appear only once.
 let knownIds (kind: string) (existing: int64 list) (ids: int64 list) =
     let existing = set existing

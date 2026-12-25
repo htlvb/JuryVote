@@ -13,13 +13,39 @@ const error = ref('')
 const index = ref(-1)
 const showScore = ref(false)
 
-const slide = computed(() => (index.value >= 0 ? presentation.value?.slides[index.value] : undefined))
-const lastIndex = computed(() => (presentation.value?.slides.length ?? 0) - 1)
+/** single: one team per slide, from last to first · all: every team on one slide. */
+const mode = ref<'single' | 'all'>('single')
+/** Last stage: every team (final ranking). Earlier stages: the teams that advance. Last rank first. */
+const shown = computed(() => {
+  const p = presentation.value
+  if (!p) return []
+  return p.isLast ? p.slides : p.slides.filter((s) => s.advances)
+})
+/** "All" slide: final ranking best first; advancing teams alphabetically, so their order reveals nothing. */
+const all = computed(() =>
+  presentation.value?.isLast
+    ? [...shown.value].reverse()
+    : [...shown.value].sort((a, b) => a.title.localeCompare(b.title)),
+)
+const slide = computed(() => (mode.value === 'single' && index.value >= 0 ? shown.value[index.value] : undefined))
+const onContent = computed(() => index.value >= 0)
+const lastIndex = computed(() => (mode.value === 'all' ? 0 : shown.value.length - 1))
+
+function setMode(m: 'single' | 'all') {
+  mode.value = m
+  index.value = Math.min(index.value, lastIndex.value)
+}
 const caption = computed(() => {
   const p = presentation.value
   if (!p) return ''
   return p.stageCount > 1 ? `${p.contestName} · ${p.stageName}` : p.contestName
 })
+
+function scoreText(t: { total: number; percent: number }) {
+  const p = presentation.value
+  if (!p) return ''
+  return p.isCombined ? `${fmtPercent(t.percent)} overall` : `${fmt(t.total)} points`
+}
 
 function ordinal(n: number) {
   const s = ['th', 'st', 'nd', 'rd']
@@ -42,6 +68,7 @@ function onKey(e: KeyboardEvent) {
   else if (e.key === 'Home') index.value = -1
   else if (e.key === 's' || e.key === 'S') showScore.value = !showScore.value
   else if (e.key === 'f' || e.key === 'F') toggleFullscreen()
+  else if (e.key === 'a' || e.key === 'A') setMode(mode.value === 'all' ? 'single' : 'all')
   else return
   e.preventDefault()
 }
@@ -66,25 +93,46 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
     <template v-else-if="presentation">
       <!-- Always rendered (only hidden on the title slide) so the slides don't jump when it appears. -->
-      <header class="top" :class="{ hidden: !slide }" :aria-hidden="!slide">
+      <header class="top" :class="{ hidden: !onContent }" :aria-hidden="!onContent">
         <img :src="logo" alt="" class="top-logo" />
         <p class="caption">{{ caption }}</p>
       </header>
 
       <Transition name="fade" mode="out-in">
-        <div v-if="!slide" key="title" class="slide" @click="next">
+        <div v-if="!onContent" key="title" class="slide" @click="next">
           <img :src="logo" alt="" class="title-logo" />
-          <p class="eyebrow">{{ presentation.stageCount > 1 ? `Results · ${presentation.stageName}` : 'Results' }}</p>
+          <p class="eyebrow">
+            <template v-if="presentation.isLast">{{ presentation.stageCount > 1 ? `Results · ${presentation.stageName}` : 'Results' }}</template>
+            <template v-else>{{ presentation.stageName }} · who advances</template>
+          </p>
           <h1 class="contest">{{ presentation.contestName }}</h1>
           <p class="hint">Click or press → to start</p>
         </div>
 
-        <div v-else :key="index" class="slide" :class="{ winner: slide.rank === 1 }" @click="next">
-          <p class="rank">{{ ordinal(slide.rank) }} place</p>
+        <div v-else-if="mode === 'all'" key="all" class="slide all" @click.self="next">
+          <p class="rank">{{ presentation.isLast ? 'Final ranking' : `${all.length} teams advance` }}</p>
+          <ol class="all-list" :class="{ ranked: presentation.isLast }">
+            <li v-for="t in all" :key="t.title + t.rank" :class="{ winner: presentation.isLast && t.rank === 1 }">
+              <span v-if="presentation.isLast" class="all-rank">{{ t.rank }}</span>
+              <span class="all-title">{{ t.title }}</span>
+              <span v-if="t.subtitle" class="all-subtitle">{{ t.subtitle }}</span>
+              <span v-if="showScore" class="all-score">{{ scoreText(t) }}</span>
+            </li>
+          </ol>
+        </div>
+
+        <div v-else-if="slide" :key="index" class="slide" :class="{ winner: presentation.isLast && slide.rank === 1 }" @click="next">
+          <p class="rank">
+            <template v-if="presentation.isLast">{{ ordinal(slide.rank) }} place</template>
+            <template v-else>Advances<template v-if="showScore"> · {{ ordinal(slide.rank) }} place</template></template>
+          </p>
           <h1 class="title">{{ slide.title }}</h1>
           <p v-if="slide.subtitle" class="subtitle">{{ slide.subtitle }}</p>
           <p v-if="showScore" class="score">
-            {{ fmt(slide.total) }} <span>/ {{ fmt(presentation.maxTotal) }} points · {{ fmtPercent(slide.percent) }}</span>
+            <template v-if="presentation.isCombined">{{ fmtPercent(slide.percent) }} <span>overall</span></template>
+            <template v-else>
+              {{ fmt(slide.total) }} <span>/ {{ fmt(presentation.maxTotal) }} points · {{ fmtPercent(slide.percent) }}</span>
+            </template>
           </p>
         </div>
       </Transition>
@@ -92,8 +140,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <div class="toolbar" @click.stop>
         <RouterLink :to="`/admin/stages/${id}`">Exit</RouterLink>
         <button type="button" :disabled="index < 0" @click="previous">‹</button>
-        <span>{{ index < 0 ? 'Title' : `${index + 1} / ${presentation.slides.length}` }}</span>
+        <span>{{ index < 0 ? 'Title' : mode === 'all' ? 'All' : `${index + 1} / ${shown.length}` }}</span>
         <button type="button" :disabled="index >= lastIndex" @click="next">›</button>
+        <span class="modes" role="group" aria-label="Show">
+          <button type="button" :aria-pressed="mode === 'single'" :class="{ active: mode === 'single' }" @click="setMode('single')">
+            One by one
+          </button>
+          <button type="button" :aria-pressed="mode === 'all'" :class="{ active: mode === 'all' }" @click="setMode('all')">
+            All (A)
+          </button>
+        </span>
         <label><input v-model="showScore" type="checkbox" /> Show score (S)</label>
         <button type="button" @click="toggleFullscreen">Fullscreen (F)</button>
       </div>
@@ -233,6 +289,63 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   background: transparent;
   color: inherit;
   border: 1px solid rgba(255, 255, 255, 0.3);
+}
+.all {
+  width: min(100%, 60rem);
+}
+.all-list {
+  list-style: none;
+  padding: 0;
+  margin: 1.5rem 0 0;
+  display: grid;
+  gap: 0.9rem;
+  text-align: left;
+}
+.all-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  column-gap: 1.25rem;
+  align-items: baseline;
+}
+.all-rank {
+  grid-row: span 2;
+  font-size: 2rem;
+  font-weight: 700;
+  opacity: 0.7;
+  min-width: 2.5rem;
+  text-align: right;
+}
+.all-list:not(.ranked) li {
+  grid-template-columns: 1fr auto;
+}
+.all-title {
+  font-size: 2.2rem;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.all-subtitle {
+  grid-column: -3 / -2;
+  font-size: 1.2rem;
+  opacity: 0.75;
+}
+.all-score {
+  grid-row: 1;
+  grid-column: -2;
+  font-size: 1.3rem;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+.all-list li.winner .all-title,
+.all-list li.winner .all-rank {
+  color: #ffd166;
+}
+.modes {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.modes button.active {
+  background: rgba(255, 255, 255, 0.25);
 }
 .fade-enter-active,
 .fade-leave-active {

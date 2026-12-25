@@ -42,6 +42,15 @@ CREATE TABLE stage_team (
 );
 CREATE INDEX ix_stage_team_team ON stage_team (team_id);
 
+-- How a stage's ranking combines the results of this and earlier stages of the same contest.
+-- No rows: only the stage itself counts (100 %). Weights are percentages and add up to 100.
+CREATE TABLE stage_weight (
+    stage_id        INTEGER NOT NULL REFERENCES stage (id) ON DELETE CASCADE,
+    source_stage_id INTEGER NOT NULL REFERENCES stage (id) ON DELETE CASCADE,
+    weight          REAL    NOT NULL CHECK (weight >= 0),
+    PRIMARY KEY (stage_id, source_stage_id)
+);
+
 CREATE TABLE criterion (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     stage_id    INTEGER NOT NULL REFERENCES stage (id) ON DELETE CASCADE,

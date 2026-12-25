@@ -111,15 +111,55 @@ let calculate (teams: Team list) (criteria: Criterion list) (jurors: Juror list)
       Cells = cells
       MissingVotes = cells |> List.sumBy (fun c -> c.Missing) }
 
+/// A team's place in a stage's ranking, which may combine the results of earlier stages.
+type Standing =
+    { Team: Team
+      Rank: int
+      /// Points in this stage.
+      Points: float
+      /// Ranking value: Σ weight × result in % of each counted stage; without earlier stages, this stage's %.
+      Percent: float
+      /// (stage id, result in %) of each counted stage.
+      Parts: (int64 * float) list }
+
+/// Ranks the teams of a stage. `parts`: (stage id, weight in %, result in % per team id) of each counted stage.
+let standings (ranking: TeamScore list) (parts: (int64 * float * Map<int64, float>) list) : Standing list =
+    ranking
+    |> List.map (fun t ->
+        let results =
+            parts |> List.map (fun (stageId, weight, percents) -> stageId, weight, percents |> Map.tryFind t.Team.Id |> Option.defaultValue 0.0)
+
+        { Team = t.Team
+          Rank = 0
+          Points = t.Total
+          Percent = results |> List.sumBy (fun (_, weight, percent) -> weight * percent / 100.0)
+          Parts = results |> List.map (fun (stageId, _, percent) -> stageId, percent) })
+    |> rank (fun s -> s.Percent)
+    |> List.map (fun (s, r) -> { s with Rank = r })
+
 /// The teams that go on to the next stage. Teams tied at the cut-off all advance.
-let advancing (rule: Advancement) (ranking: TeamScore list) : Team list =
+/// Top N uses the rank, minimum points this stage's points, minimum % the ranking value.
+let advancing (rule: Advancement) (standings: Standing list) : Team list =
     let eps = 1e-9
 
-    ranking
-    |> List.filter (fun t ->
+    standings
+    |> List.filter (fun s ->
         match rule with
         | AllTeams -> true
-        | TopN n -> t.Rank <= n
-        | MinPoints p -> t.Total >= p - eps
-        | MinPercent p -> t.Percent >= p - eps)
+        | TopN n -> s.Rank <= n
+        | MinPoints p -> s.Points >= p - eps
+        | MinPercent p -> s.Percent >= p - eps)
     |> List.map _.Team
+
+/// Teams that only advance because they are tied at the cut-off of a top-N rule.
+let tiedAtCutoff (rule: Advancement) (standings: Standing list) : Set<int64> =
+    match rule with
+    | TopN n ->
+        let advancing = standings |> List.filter (fun s -> s.Rank <= n)
+
+        if advancing.Length > n then
+            let lastRank = advancing |> List.map _.Rank |> List.max
+            advancing |> List.filter (fun s -> s.Rank = lastRank) |> List.map _.Team.Id |> set
+        else
+            Set.empty
+    | _ -> Set.empty

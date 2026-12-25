@@ -25,6 +25,17 @@ type IStageStore =
     abstract SetCurrentTeam: stageId: int64 * teamId: int64 option -> Task<unit>
     /// Closes the stage. If a next stage exists it opens with `advancing` as its teams; otherwise the contest ends.
     abstract Close: stageId: int64 * advancing: int64 list * at: DateTimeOffset -> Task<unit>
+    /// Appends a (not yet opened) stage to the contest.
+    abstract Add: contestId: int64 * stage: StageInput -> Task<int64>
+    abstract SaveSettings: stageId: int64 * settings: StageSettings -> Task<unit>
+    /// Deletes the stage; later stages move up.
+    abstract Delete: stageId: int64 -> Task<unit>
+    /// Swaps the stage with the one at `position` in the same contest.
+    abstract Move: stageId: int64 * position: int -> Task<unit>
+    /// Replaces the teams of the stage.
+    abstract SaveTeams: stageId: int64 * teamIds: int64 list -> Task<unit>
+    /// Open stages whose closing time has come.
+    abstract DueToClose: now: DateTimeOffset -> Task<int64 list>
 
 type IJurorStore =
     abstract Get: jurorId: int64 -> Task<Juror option>

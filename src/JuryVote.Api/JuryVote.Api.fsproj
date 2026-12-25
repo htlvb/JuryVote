@@ -7,6 +7,7 @@
   <ItemGroup>
     <Compile Include="Auth.fs" />
     <Compile Include="Dtos.fs" />
+    <Compile Include="StageCloser.fs" />
     <Compile Include="Controllers/ApiController.fs" />
     <Compile Include="Controllers/AuthController.fs" />
     <Compile Include="Controllers/JuryController.fs" />

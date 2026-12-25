@@ -14,7 +14,8 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
           Kind = Jury
           ClosesAt = None
           Advancement = AllTeams
-          Criteria = [] }
+          Criteria = []
+          Weights = [] }
 
     let getDetails contestId =
         taskResult {
@@ -40,6 +41,15 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
             let! teams = teams |> List.traverseResultM Validation.team
             let stages = if stages.IsEmpty then [ defaultStage ] else stages
             let! stages = stages |> List.traverseResultM Validation.stage
+
+            for i, s in List.indexed stages do
+                do! Validation.weights (s.Weights |> List.map snd)
+
+                do!
+                    s.Weights
+                    |> List.forall (fun (position, _) -> position >= 1 && position <= i + 1)
+                    |> Result.requireTrue (Invalid "A stage can only count itself and earlier stages.")
+
             let newTeams = teams |> List.map (fun t -> { t with Id = None })
             let! id = contests.Create(name, newTeams, stages, clock.GetUtcNow())
             return id
@@ -70,12 +80,20 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
                           MinScore = c.MinScore
                           MaxScore = c.MaxScore })
 
+                let positionOf id =
+                    source.Stages |> List.tryFind (fun o -> o.Stage.Id = id) |> Option.map _.Stage.Position
+
                 copies.Add
                     { Name = overview.Stage.Name
                       Kind = overview.Stage.Kind
                       ClosesAt = None
                       Advancement = overview.Stage.Advancement
-                      Criteria = criteria }
+                      Criteria = criteria
+                      Weights =
+                        details
+                        |> Option.map _.Weights
+                        |> Option.defaultValue []
+                        |> List.choose (fun w -> positionOf w.SourceStageId |> Option.map (fun p -> p, w.Weight)) }
 
             let! id = contests.Create(name, [], List.ofSeq copies, clock.GetUtcNow())
             return id
@@ -99,6 +117,60 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
             let! teams = teams |> List.traverseResultM Validation.team
             do! Validation.knownIds "team" (details.Teams |> List.map _.Id) (teams |> List.choose _.Id)
             do! contests.SaveTeams(contestId, teams)
+        }
+
+    /// Appends a jury stage. It opens when the stage before it closes.
+    member _.AddStage(contestId: int64, name: string) =
+        taskResult {
+            let! _ = getOpen contestId
+
+            let! stage =
+                Validation.stage
+                    { defaultStage with
+                        Name = name
+                        Advancement = AllTeams }
+
+            let! id = stages.Add(contestId, stage)
+            return id
+        }
+
+    /// Deletes a stage that hasn't opened yet. A contest keeps at least one stage.
+    member _.DeleteStage(contestId: int64, stageId: int64) =
+        taskResult {
+            let! details = getOpen contestId
+
+            let! overview =
+                details.Stages
+                |> List.tryFind (fun o -> o.Stage.Id = stageId)
+                |> Result.requireSome (NotFound "Stage not found.")
+
+            do! (overview.Stage.Status = Planned) |> Result.requireTrue (Conflict "Only stages that haven't opened can be deleted.")
+            do! (details.Stages.Length > 1) |> Result.requireTrue (Conflict "A contest needs at least one stage.")
+            do! stages.Delete stageId
+        }
+
+    /// Moves a stage that hasn't opened yet one place up (-1) or down (+1) among the stages that haven't opened.
+    member _.MoveStage(contestId: int64, stageId: int64, offset: int) =
+        taskResult {
+            let! details = getOpen contestId
+
+            let! overview =
+                details.Stages
+                |> List.tryFind (fun o -> o.Stage.Id = stageId)
+                |> Result.requireSome (NotFound "Stage not found.")
+
+            let target = overview.Stage.Position + offset
+
+            let! other =
+                details.Stages
+                |> List.tryFind (fun o -> o.Stage.Position = target)
+                |> Result.requireSome (Invalid "The stage can't move further.")
+
+            do!
+                (overview.Stage.Status = Planned && other.Stage.Status = Planned)
+                |> Result.requireTrue (Conflict "Only stages that haven't opened can be reordered.")
+
+            do! stages.Move(stageId, target)
         }
 
     /// Deletes the contest and everything in it. Its jurors' devices go back to the pairing screen.
