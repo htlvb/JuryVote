@@ -94,6 +94,13 @@ type Juror =
       Name: string
       CreatedAt: DateTimeOffset }
 
+module Jurors =
+    /// The name a juror gets on joining: "Jurymitglied 1", "Jurymitglied 2", … (the first one not taken in the stage).
+    /// Only admins see it, and they can change it.
+    let defaultName (taken: string seq) =
+        let taken = Set.ofSeq taken
+        Seq.initInfinite (fun i -> $"Jurymitglied {i + 1}") |> Seq.find (fun name -> not (taken.Contains name))
+
 type Vote =
     { JurorId: int64
       TeamId: int64
@@ -219,10 +226,9 @@ type StageInput =
       Weights: (int * float) list }
 
 /// Settings of an existing stage.
+/// What can change after a stage was created. Its kind can't: it is chosen when the stage is created.
 type StageSettings =
     { Name: string
-      /// Can change until the stage is running.
-      Kind: StageKind
       PublicResults: bool
       ClosesAt: DateTimeOffset option
       Advancement: Advancement

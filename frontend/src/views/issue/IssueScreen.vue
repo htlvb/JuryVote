@@ -18,7 +18,21 @@ const stage = ref<IssueStage | null>(null)
 const screen = ref<IssueScreen | null>(null)
 const error = ref('')
 const closed = ref(false)
+/** 401/403: this device may not (or no longer) issue codes for the stage. */
+const denied = ref(false)
+const deniedMessage =
+  'Dieses Gerät ist nicht (mehr) für die Codeausgabe freigeschaltet. Scanne den QR-Code „Gerät verbinden“ auf der Seite der Phase in der Verwaltung.'
+
+function isDenied(e: unknown) {
+  return e instanceof ApiError && (e.status === 401 || e.status === 403)
+}
 const viewport = ref({ w: window.innerWidth, h: window.innerHeight })
+/** The toolbar's height: its title wraps on narrow screens. */
+const toolbar = ref<HTMLElement | null>(null)
+const toolbarHeight = ref(0)
+const toolbarObserver = new ResizeObserver(([entry]) => {
+  toolbarHeight.value = entry.borderBoxSize?.[0]?.blockSize ?? (entry.target as HTMLElement).offsetHeight
+})
 
 const layoutKey = 'juryvote.issueLayout'
 const isLayout = (n: number): n is Layout => (LAYOUTS as readonly number[]).includes(n)
@@ -39,10 +53,16 @@ function screenId() {
   return id
 }
 
-/** Columns × rows for the layout, oriented like the screen. */
+/** The layout of the codes shown: it changes when the codes for a newly chosen layout arrive, not on the click. */
+const shown = computed<Layout>(() => {
+  const n = screen.value?.slots.length ?? layout.value
+  return isLayout(n) ? n : layout.value
+})
+
+/** Columns × rows for the codes shown, oriented like the screen. */
 const grid = computed(() => {
   const landscape = viewport.value.w >= viewport.value.h
-  const [a, b] = ({ 1: [1, 1], 2: [2, 1], 4: [2, 2] } as const)[layout.value]
+  const [a, b] = ({ 1: [1, 1], 2: [2, 1], 4: [2, 2] } as const)[shown.value]
   return landscape ? { cols: a, rows: b } : { cols: b, rows: a }
 })
 
@@ -51,24 +71,33 @@ const grid = computed(() => {
  * phone camera only picks up the intended one.
  */
 const codeSize = computed(() => {
-  const toolbar = 56
   const w = viewport.value.w / grid.value.cols
-  const h = (viewport.value.h - toolbar) / grid.value.rows
+  const h = (viewport.value.h - toolbarHeight.value) / grid.value.rows
   return Math.floor(Math.min(w, h) * 0.6)
 })
 
 const voteUrl = (code: string) => `${location.origin}/v/${code}`
 
+/** Numbers the requests: only the latest one's answer counts (rapid layout clicks overlap with each other and polls). */
+let requestSeq = 0
+
 async function poll() {
   if (closed.value) return
+  const seq = ++requestSeq
   try {
     const result = await api.put<IssueScreen>(`/api/issue/stages/${props.id}/screens/${screenId()}`, {
       slots: layout.value,
     })
+    if (seq !== requestSeq) return
     screen.value = result
     error.value = ''
   } catch (e) {
-    if (e instanceof ApiError && e.status === 409) {
+    if (seq !== requestSeq) return
+    if (isDenied(e)) {
+      closed.value = true
+      denied.value = true
+      error.value = deniedMessage
+    } else if (e instanceof ApiError && e.status === 409) {
       closed.value = true
       error.value = e.message
     } else {
@@ -95,39 +124,46 @@ function onResize() {
 
 onMounted(async () => {
   window.addEventListener('resize', onResize)
+  if (toolbar.value) toolbarObserver.observe(toolbar.value)
   try {
     stage.value = await api.get<IssueStage>(`/api/issue/stages/${props.id}`)
   } catch (e) {
-    error.value = errorMessage(e)
+    if (!denied.value) error.value = isDenied(e) ? deniedMessage : errorMessage(e)
   }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
+  toolbarObserver.disconnect()
 })
 </script>
 
 <template>
   <div class="issue">
-    <header class="toolbar">
-      <RouterLink to="/issue" class="exit">‹ Zurück</RouterLink>
-      <span class="title">
+    <header ref="toolbar" class="toolbar">
+      <h1 class="title">
         <template v-if="stage">{{ stage.contestName }} · {{ stage.stageName }}</template>
-      </span>
-      <span v-if="screen" class="count">{{ screen.issued }} {{ screen.issued === 1 ? 'Code' : 'Codes' }} ausgegeben</span>
-      <span class="layouts" role="group" aria-label="Codes am Bildschirm">
-        <button
-          v-for="n in LAYOUTS"
-          :key="n"
-          type="button"
-          :class="{ active: layout === n }"
-          :aria-pressed="layout === n"
-          @click="setLayout(n)"
-        >
-          {{ n }}
-        </button>
-      </span>
-      <button type="button" @click="toggleFullscreen">Vollbild</button>
-      <PollTimer v-if="!closed" :interval-ms="2000" :action="poll" immediate />
+      </h1>
+      <div class="controls">
+        <RouterLink v-if="stage?.isAdmin" :to="`/admin/stages/${props.id}`" class="exit">‹ Zurück</RouterLink>
+        <!-- Nothing to adjust on a device that may not issue codes. -->
+        <template v-if="!denied">
+          <span v-if="screen" class="count">{{ screen.issued }} {{ screen.issued === 1 ? 'Code' : 'Codes' }} ausgegeben</span>
+          <span class="layouts" role="group" aria-label="Codes am Bildschirm">
+            <button
+              v-for="n in LAYOUTS"
+              :key="n"
+              type="button"
+              :class="{ active: layout === n }"
+              :aria-pressed="layout === n"
+              @click="setLayout(n)"
+            >
+              {{ n }}
+            </button>
+          </span>
+          <button type="button" @click="toggleFullscreen">Vollbild</button>
+        </template>
+        <PollTimer v-if="!closed" :interval-ms="2000" :action="poll" immediate />
+      </div>
     </header>
 
     <p v-if="error" class="message" :class="{ error: !closed }">{{ error }}</p>
@@ -156,15 +192,10 @@ onBeforeUnmount(() => {
   color: #121e30;
 }
 .toolbar {
-  height: 56px;
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0 1rem;
+  padding: 0.5rem 1rem;
   background: #183f7c;
   color: #fff;
-  overflow-x: auto;
 }
 .toolbar a {
   color: inherit;
@@ -179,11 +210,32 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.15);
 }
 .title {
-  flex: 1;
+  margin: 0 0 0.4rem;
+  font-size: 1.1rem;
   font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  /* the app's heading style doesn't fit the dark toolbar */
+  color: inherit;
+  font-variant-caps: normal;
+  letter-spacing: normal;
+}
+.title:empty {
+  display: none;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2rem;
+  overflow-x: auto;
+}
+.exit,
+.count {
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.controls .layouts {
+  margin-left: auto;
 }
 .count {
   white-space: nowrap;

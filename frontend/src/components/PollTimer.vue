@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { errorMessage } from '../api'
 
 /**
  * Runs `action` every `intervalMs` and shows the countdown.
  * Clicking it runs the action immediately and restarts the countdown.
- * Rule: intervals below 5 seconds poll in the background without an indicator.
+ * If the action fails, its error is shown right next to the countdown (so the page doesn't shift) until it succeeds.
+ * Rule: intervals below 5 seconds poll in the background without an indicator (the action shows its own errors).
  */
 const props = withDefaults(
   defineProps<{
@@ -20,6 +22,8 @@ const visible = props.intervalMs >= MIN_VISIBLE_INTERVAL_MS
 
 const remaining = ref(props.intervalMs)
 const running = ref(false)
+/** The last run's error; cleared when a run succeeds. */
+const error = ref('')
 
 // The ring is animated by one CSS transition per countdown (full → empty over the whole interval), with
 // the duration set on the element, so the browser animates it smoothly; JS only updates the seconds.
@@ -47,8 +51,9 @@ async function trigger() {
   running.value = true
   try {
     await props.action()
-  } catch {
-    /* the action reports its own errors */
+    error.value = ''
+  } catch (e) {
+    error.value = errorMessage(e)
   } finally {
     running.value = false
     remaining.value = props.intervalMs
@@ -79,16 +84,47 @@ const seconds = computed(() => Math.max(0, Math.ceil(remaining.value / 1000)))
 </script>
 
 <template>
-  <button v-if="visible" type="button" class="poll-timer" :class="{ running }" title="Jetzt aktualisieren" @click="trigger">
-    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-      <circle cx="10" cy="10" r="8" class="track" />
-      <circle ref="bar" cx="10" cy="10" r="8" class="bar" :stroke-dasharray="circumference" :style="barStyle" />
-    </svg>
-    <span>{{ running ? '…' : `${seconds}s` }}</span>
-  </button>
+  <span v-if="visible" class="poll">
+    <button type="button" class="poll-timer" :class="{ running, failed: !!error }" title="Jetzt aktualisieren" @click="trigger">
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+        <circle cx="10" cy="10" r="8" class="track" />
+        <circle ref="bar" cx="10" cy="10" r="8" class="bar" :stroke-dasharray="circumference" :style="barStyle" />
+      </svg>
+      <span>{{ running ? '…' : `${seconds}s` }}</span>
+    </button>
+    <span v-if="error" class="poll-error" role="status" :title="error">{{ error }}</span>
+  </span>
 </template>
 
 <style scoped>
+.poll {
+  position: relative;
+  display: inline-flex;
+}
+/*
+ * Left of the countdown, over whatever is there, so nothing moves or wraps: one line, cut off if long (the full text
+ * is in the tooltip), an opaque chip that reads on dark headers too.
+ */
+.poll-error {
+  position: absolute;
+  right: calc(100% + 0.4rem);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(24rem, 55vw);
+}
+.poll-timer.failed,
+.poll-timer.failed:hover {
+  border-color: var(--danger);
+}
 .poll-timer {
   display: inline-flex;
   align-items: center;

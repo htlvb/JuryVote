@@ -13,8 +13,8 @@
     <Compile Include="ContestServiceTests.fs" />
     <Compile Include="StageServiceTests.fs" />
     <Compile Include="VotingServiceTests.fs" />
-    <Compile Include="PairingServiceTests.fs" />
     <Compile Include="PublicVotingTests.fs" />
+    <Compile Include="JoinTests.fs" />
     <Compile Include="RaceTests.fs" />
     <Compile Include="AuthTests.fs" />
     <Compile Include="ChaosTests.fs" />

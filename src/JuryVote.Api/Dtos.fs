@@ -114,13 +114,6 @@ type StageDto =
       /// Teams of the previous stage: the ones an opened later stage can be given.
       PreviousTeams: TeamDto array }
 
-/// An open jury stage that devices can be paired with.
-type PairingTargetDto =
-    { StageId: int64
-      StageName: string
-      ContestId: int64
-      ContestName: string }
-
 type VoteDto =
     { JurorId: int64
       TeamId: int64
@@ -186,7 +179,6 @@ type BallotDto =
     { ContestName: string
       StageName: string
       StageCount: int
-      JurorName: string
       CurrentTeamId: int64 option
       Teams: TeamDto array
       Criteria: CriterionDto array
@@ -283,7 +275,6 @@ type WeightInputDto = { StageId: int64; Weight: float }
 [<CLIMutable>]
 type StageSettingsRequest =
     { Name: string
-      Kind: string
       PublicResults: bool
       ClosesAt: DateTimeOffset option
       Advancement: AdvancementInputDto
@@ -306,6 +297,8 @@ type PublicVoteRequest = { TeamId: int64; OptionId: int64 option }
 
 [<CLIMutable>]
 type IssueScreenRequest = { Slots: int }
+
+type JoinRequest = { Token: string }
 
 // ---- Public voting and issuing responses -------------------------------------------------------------
 
@@ -336,7 +329,14 @@ type IssueStageDto =
     { StageId: int64
       StageName: string
       ContestName: string
-      ClosesAt: DateTimeOffset option }
+      ClosesAt: DateTimeOffset option
+      /// Signed in as admin (not only an issuer device): the screen links back to the stage page.
+      IsAdmin: bool }
+
+type JoinLinkDto =
+    { Token: string
+      ExpiresAt: DateTimeOffset
+      Devices: int }
 
 type IssuedSlotDto = { Slot: int; Code: string }
 
@@ -349,8 +349,6 @@ type IssueScreenDto =
 type MoveRequest = { Offset: int }
 
 [<CLIMutable>]
-type RedeemPairingRequest = { StageId: int64; Name: string }
-
 // ---- Mapping ---------------------------------------------------------------------------------
 
 let private arrayOrEmpty (xs: 'T array) = if isNull xs then [] else List.ofArray xs
@@ -538,24 +536,15 @@ let stage (d: StageDetails) : StageDto =
       NextStage = d.NextStage |> Option.map stageRef
       PreviousTeams = d.PreviousTeams |> List.map team |> Array.ofList }
 
-let stageSettings (r: StageSettingsRequest) : Result<StageSettings, AppError> =
-    parseKind r.Kind
-    |> Result.map (fun kind ->
-        { Name = r.Name
-          Kind = kind
-          PublicResults = r.PublicResults
-          ClosesAt = r.ClosesAt
-          Advancement = advancementInput r.Advancement
-          Weights =
-            r.Weights
-            |> arrayOrEmpty
-            |> List.map (fun w -> { SourceStageId = w.StageId; Weight = w.Weight }) })
-
-let pairingTarget (c: Contest, s: Stage) : PairingTargetDto =
-    { StageId = s.Id
-      StageName = s.Name
-      ContestId = c.Id
-      ContestName = c.Name }
+let stageSettings (r: StageSettingsRequest) : StageSettings =
+    { Name = r.Name
+      PublicResults = r.PublicResults
+      ClosesAt = r.ClosesAt
+      Advancement = advancementInput r.Advancement
+      Weights =
+        r.Weights
+        |> arrayOrEmpty
+        |> List.map (fun w -> { SourceStageId = w.StageId; Weight = w.Weight }) }
 
 let results (res: StageResults) : ResultsDto =
     let d, votes, r = res.Details, res.Votes, res.Scores
@@ -616,7 +605,6 @@ let ballot (b: Ballot) : BallotDto =
     { ContestName = b.Contest.Name
       StageName = b.Stage.Name
       StageCount = b.StageCount
-      JurorName = b.Juror.Name
       CurrentTeamId = b.Stage.CurrentTeamId
       Teams = b.Teams |> List.map team |> Array.ofList
       Criteria = b.Criteria |> List.map criterion |> Array.ofList
@@ -682,11 +670,17 @@ let voterResult (r: VoterResult) : VoterResultDto =
           Visible = false
           Ranking = [||] }
 
-let issueStage (c: Contest, s: Stage) : IssueStageDto =
+let issueStage (isAdmin: bool) (c: Contest, s: Stage) : IssueStageDto =
     { StageId = s.Id
       StageName = s.Name
       ContestName = c.Name
-      ClosesAt = s.ClosesAt }
+      ClosesAt = s.ClosesAt
+      IsAdmin = isAdmin }
+
+let joinLink (l: JoinLinkView) : JoinLinkDto =
+    { Token = l.Token
+      ExpiresAt = l.ExpiresAt
+      Devices = l.Devices }
 
 let issueScreen (slots: IssuedSlot list, issued: int) : IssueScreenDto =
     { Slots = slots |> List.map (fun s -> { Slot = s.Slot; Code = s.Code }) |> Array.ofList

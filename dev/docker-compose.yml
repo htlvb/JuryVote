@@ -1,7 +1,6 @@
 # Development Keycloak with a ready-made realm:
 #   admin console: http://localhost:8080  (admin / admin)
 #   app users:     organizer / organizer  (has juryvote-admin)
-#                  issuer / issuer        (only juryvote-publicvotingaccesscodeissuer)
 #                  guest / guest          (no admin role)
 # The realm is imported when the container is created; recreate it (docker compose up --force-recreate) after
 # changing juryvote-realm.json.

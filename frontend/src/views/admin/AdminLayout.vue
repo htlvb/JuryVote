@@ -1,33 +1,19 @@
 <script setup lang="ts">
-import { onMounted, provide, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, ref } from 'vue'
 import { api, ApiError, errorMessage } from '../../api'
 import logo from '../../assets/logo.svg'
 
-const router = useRouter()
 const name = ref<string | null>(null)
 const error = ref('')
 const forbidden = ref(false)
-/** The admin may also issue public voting codes ("Issue codes" links). */
-const isIssuer = ref(false)
-provide('isIssuer', isIssuer)
 
 onMounted(async () => {
   try {
-    const me = await api.get<{ name: string; isIssuer: boolean }>('/api/admin/me')
-    isIssuer.value = me.isIssuer
+    const me = await api.get<{ name: string }>('/api/admin/me')
     name.value = me.name
   } catch (e) {
-    if (e instanceof ApiError && e.status === 403) {
-      // Issuers without the admin role only get the issuing pages.
-      try {
-        await api.get('/api/issue/stages')
-        await router.replace('/issue')
-        return
-      } catch {
-        forbidden.value = true
-      }
-    } else error.value = errorMessage(e)
+    if (e instanceof ApiError && e.status === 403) forbidden.value = true
+    else error.value = errorMessage(e)
   }
 })
 </script>

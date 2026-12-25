@@ -12,7 +12,6 @@ export const router = createRouter({
         { path: '', component: () => import('./views/admin/ContestList.vue') },
         { path: 'contests/:id', component: () => import('./views/admin/ContestEdit.vue'), props: true },
         { path: 'stages/:id', component: () => import('./views/admin/StageView.vue'), props: true },
-        { path: 'pair', component: () => import('./views/admin/PairView.vue') },
       ],
     },
     // Full screen, without the admin layout.
@@ -21,8 +20,9 @@ export const router = createRouter({
       component: () => import('./views/admin/PresentationView.vue'),
       props: true,
     },
-    // Issuing public voting codes (role juryvote-publicvotingaccesscodeissuer), English.
-    { path: '/issue', component: () => import('./views/issue/IssueList.vue') },
+    // A device that opened /i/<token> (the QR code on a stage page) joins the stage: as a juror (then "/"), or on a
+    // public stage as a device that issues codes for a day (then /issue/<stage>). Admins issue codes, too.
+    { path: '/i/:token', component: () => import('./views/JoinView.vue'), props: true },
     { path: '/issue/:id', component: () => import('./views/issue/IssueScreen.vue'), props: true },
     // Public voting for visitors, German. /v/<code> redeems a scanned code, then shows /v.
     { path: '/v/:code', component: () => import('./views/public/VoterView.vue'), props: true },

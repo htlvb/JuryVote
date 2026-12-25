@@ -12,22 +12,7 @@ open JuryVote.Core
 open JuryVote.Data
 
 type FakeCodes() =
-    let codes = Queue<string>()
-    let mutable devices = 0
-
-    member _.Enqueue(code: string) = codes.Enqueue code
-
     interface ICodeGenerator with
-        member _.PairingCode() =
-            if codes.Count > 0 then
-                codes.Dequeue()
-            else
-                Guid.NewGuid().ToString("N").Substring(0, 8).ToUpperInvariant()
-
-        member _.DeviceId() =
-            devices <- devices + 1
-            $"device-{devices}"
-
         member _.AccessCode() = Guid.NewGuid().ToString("N")
 
 type Env =
@@ -37,8 +22,8 @@ type Env =
       Contests: ContestService
       Stages: StageService
       Voting: VotingService
-      Pairing: PairingService
       Public: PublicVotingService
+      Joins: JoinService
       Sessions: IJurorSessionCheck
       KeepAlive: SqliteConnection
       /// The database file, if not in memory: deleted on Dispose.
@@ -74,8 +59,8 @@ let private createOn (connectionString: string) (file: string option) =
       Contests = ContestService(contests, stages, clock)
       Stages = StageService(stages, jurors, votes, publicVotes, clock)
       Voting = VotingService(jurors, stages, votes, clock)
-      Pairing = PairingService(PairingStore db, stages, codes, clock)
       Public = PublicVotingService(stages, publicVotes, AccessCodeStore db, codes, clock)
+      Joins = JoinService(stages, jurors, JoinLinkStore db, codes, clock)
       Sessions = jurors
       KeepAlive = keepAlive
       File = file }
@@ -169,12 +154,26 @@ let createWith (env: Env) (teams: TeamInput list) (stages: StageInput list) =
 let createContest (env: Env) =
     createWith env [ team "Alpha"; team "Beta" ] [ juryStage "Jury" pitchCriteria ]
 
-/// Pairs a fresh device with the stage and returns the new juror's id.
+/// A fresh device joins the stage through its QR code; the juror is renamed to `name`. Returns the juror's id.
+/// Calls running in parallel share a link, which only one of them gets: the others take the next one.
 let addJuror (env: Env) (stageId: int64) (name: string) =
     task {
-        let! code = env.Pairing.Start $"device-of-{name}"
-        let! jurorId = env.Pairing.Redeem(code, stageId, name)
-        return expectOk jurorId
+        let mutable jurorId = None
+
+        while jurorId.IsNone do
+            let! link = env.Joins.Link stageId
+            let! joined = env.Joins.Join((expectOk link).Token, { IssuerStageId = None; JurorId = None })
+
+            match joined with
+            | Ok(JurorJoined(_, id)) -> jurorId <- Some id
+            | Error(NotFound _) -> () // used by a parallel call
+            | other -> failwith $"expected a new juror, got {other}"
+
+        let jurorId = jurorId.Value
+
+        let! renamed = env.Stages.RenameJuror(stageId, jurorId, name)
+        expectOk renamed
+        return jurorId
     }
 
 let asInput (c: Criterion) : CriterionInput =

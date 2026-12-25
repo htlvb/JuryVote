@@ -7,16 +7,8 @@ open JuryVote.Api
 open JuryVote.Api.Auth
 
 [<ApiController; Route("api/admin/stages"); Authorize(Policy = Policies.Admin)>]
-type AdminStagesController(stages: StageService) =
+type AdminStagesController(stages: StageService, joins: JoinService) =
     inherit ApiController()
-
-    /// Open jury stages that devices can be paired with.
-    [<HttpGet("pairing-targets")>]
-    member this.PairingTargets() =
-        task {
-            let! open' = stages.OpenJuryStages()
-            return this.Ok(open' |> List.map Dtos.pairingTarget) :> IActionResult
-        }
 
     [<HttpGet("{id:long}")>]
     member this.Get(id: int64) =
@@ -35,11 +27,8 @@ type AdminStagesController(stages: StageService) =
     [<HttpPut("{id:long}/settings")>]
     member this.SaveSettings(id: int64, [<FromBody>] request: Dtos.StageSettingsRequest) =
         task {
-            match Dtos.stageSettings request with
-            | Error e -> return this.Error e
-            | Ok settings ->
-                let! result = stages.SaveSettings(id, settings)
-                return this.RespondEmpty result
+            let! result = stages.SaveSettings(id, Dtos.stageSettings request)
+            return this.RespondEmpty result
         }
 
     /// Teams of an opened later stage, until its first juror joins.
@@ -99,4 +88,21 @@ type AdminStagesController(stages: StageService) =
         task {
             let! result = stages.Presentation id
             return this.Respond(result, Dtos.presentation >> box)
+        }
+
+    /// The one-time link for the stage's QR code (created if needed) and how many devices joined in the last day.
+    /// Polled while the QR code is shown; after a device used the link, the next call returns a new one.
+    [<HttpPut("{id:long}/join-link")>]
+    member this.JoinLink(id: int64) =
+        task {
+            let! result = joins.Link id
+            return this.Respond(result, Dtos.joinLink >> box)
+        }
+
+    /// The QR code was hidden: its link stops working. Devices that already joined stay.
+    [<HttpDelete("{id:long}/join-link")>]
+    member this.HideJoinLink(id: int64) =
+        task {
+            do! joins.HideLink id
+            return this.NoContent() :> IActionResult
         }

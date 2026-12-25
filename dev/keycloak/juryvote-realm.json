@@ -8,11 +8,7 @@
   "defaultLocale": "de",
   "roles": {
     "realm": [
-      { "name": "juryvote-admin", "description": "May manage JuryVote contests" },
-      {
-        "name": "juryvote-publicvotingaccesscodeissuer",
-        "description": "May issue public voting access codes (QR codes for visitors)"
-      }
+      { "name": "juryvote-admin", "description": "May manage JuryVote contests" }
     ]
   },
   "clients": [
@@ -48,16 +44,6 @@
       "enabled": true,
       "credentials": [{ "type": "password", "value": "organizer", "temporary": false }],
       "realmRoles": ["juryvote-admin", "default-roles-juryvote"]
-    },
-    {
-      "username": "issuer",
-      "email": "issuer@example.com",
-      "firstName": "Ida",
-      "lastName": "Issuer",
-      "emailVerified": true,
-      "enabled": true,
-      "credentials": [{ "type": "password", "value": "issuer", "temporary": false }],
-      "realmRoles": ["juryvote-publicvotingaccesscodeissuer", "default-roles-juryvote"]
     },
     {
       "username": "guest",

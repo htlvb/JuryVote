@@ -250,27 +250,23 @@ let tests =
                   Expect.isTrue (expectError fewer |> isConflict) "set fixed once running"
               })
 
-          testEnv "the kind can change until the stage is running; becoming public adds the default options" (fun env ->
+          testEnv "saving the settings keeps the kind it was created with" (fun env ->
               task {
-                  let! s = createContest env
+                  let! s = createPublic env [ "A" ] (publicStage "Audience")
 
-                  let settings kind : StageSettings =
-                      { Name = s.Stage.Name
-                        Kind = kind
-                        PublicResults = true
-                        ClosesAt = None
-                        Advancement = AllTeams
-                        Weights = [] }
+                  let! saved =
+                      env.Stages.SaveSettings(
+                          s.Stage.Id,
+                          { Name = "Renamed"
+                            PublicResults = true
+                            ClosesAt = None
+                            Advancement = AllTeams
+                            Weights = [] }
+                      )
 
-                  let! toPublic = env.Stages.SaveSettings(s.Stage.Id, settings Public)
-                  expectOk toPublic
+                  expectOk saved
                   let! p = reload env s.Stage.Id
-                  Expect.equal (p.Stage.Kind, p.Stage.PublicResults) (Public, true) "public with public results"
-                  Expect.equal p.Options.Length 2 "default options"
-
-                  let! _ = newVoter env s.Stage.Id
-                  let! back = env.Stages.SaveSettings(s.Stage.Id, settings Jury)
-                  Expect.isTrue (expectError back |> isConflict) "fixed once running"
+                  Expect.equal (p.Stage.Name, p.Stage.Kind, p.Stage.PublicResults) ("Renamed", Public, true) "still public"
               })
 
           testEnv "duplicating copies kind, options and result visibility" (fun env ->

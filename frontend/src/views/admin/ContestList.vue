@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, type Ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, errorMessage } from '../../api'
 import { fmtDate } from '../../format'
@@ -7,7 +7,6 @@ import type { ContestSummary } from '../../types'
 import EntityIcon from '../../components/EntityIcon.vue'
 
 const router = useRouter()
-const isIssuer = inject<Ref<boolean>>('isIssuer', ref(false))
 const contests = ref<ContestSummary[]>([])
 const newName = ref('')
 const error = ref('')
@@ -28,7 +27,8 @@ async function create() {
   busy.value = true
   error.value = ''
   try {
-    const { id } = await api.post<{ id: number }>('/api/admin/contests', { name: newName.value, teams: [] })
+    // Without stages: they are added on the contest page, where each gets its kind.
+    const { id } = await api.post<{ id: number }>('/api/admin/contests', { name: newName.value, teams: [], stages: [] })
     await router.push(`/admin/contests/${id}`)
   } catch (e) {
     error.value = errorMessage(e)
@@ -78,7 +78,8 @@ onMounted(load)
       <RouterLink :to="`/admin/contests/${c.id}`" class="title">{{ c.name }}</RouterLink>
       <span class="muted">
         <EntityIcon kind="team" /> {{ c.teamCount }} Teams ·
-        <template v-if="c.currentStageKind === 'public'">{{ c.jurorCount }} Abstimmende</template>
+        <template v-if="!c.stageCount">noch keine Phase</template>
+        <template v-else-if="c.currentStageKind === 'public'">{{ c.jurorCount }} Abstimmende</template>
         <template v-else><EntityIcon kind="juror" /> {{ c.jurorCount }} Jurymitglieder</template> · erstellt am
         {{ fmtDate(c.createdAt) }}
       </span>
@@ -86,7 +87,7 @@ onMounted(load)
         <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}`">
           {{ c.stageCount > 1 ? `Phase: ${c.currentStageName}` : 'Ergebnisse' }}
         </RouterLink>
-        <RouterLink v-if="isIssuer && c.currentStageKind === 'public' && c.currentStageId" :to="`/issue/${c.currentStageId}`">
+        <RouterLink v-if="c.currentStageKind === 'public' && c.currentStageId" :to="`/issue/${c.currentStageId}`">
           Codes ausgeben
         </RouterLink>
         <button type="button" class="link" @click="duplicate(c)">Duplizieren</button>

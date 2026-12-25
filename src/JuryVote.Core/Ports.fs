@@ -13,13 +13,11 @@ type IContestStore =
     /// Replaces the teams: updates those with an id, inserts new ones, deletes missing ones. List order = pitch order.
     /// The first stage's team list follows.
     abstract SaveTeams: contestId: int64 * teams: TeamInput list -> Task<unit>
-    /// Deletes the contest with its teams, stages, criteria, jurors, votes and pairings.
+    /// Deletes the contest with its teams, stages, criteria, jurors, votes, codes and links.
     abstract Delete: contestId: int64 -> Task<unit>
 
 type IStageStore =
     abstract Get: stageId: int64 -> Task<StageDetails option>
-    /// Current (open or running) stages of the kind in open contests, newest contest first.
-    abstract CurrentStages: kind: StageKind -> Task<(Contest * Stage) list>
     /// Replaces the criteria like IContestStore.SaveTeams.
     abstract SaveCriteria: stageId: int64 * criteria: CriterionInput list -> Task<unit>
     /// Replaces the vote options like SaveCriteria.
@@ -31,7 +29,8 @@ type IStageStore =
     /// through other connections but must not write.
     abstract Close: stageId: int64 * advancing: (unit -> Task<int64 list>) * at: DateTimeOffset -> Task<unit>
     /// Appends a (not yet opened) stage to the contest.
-    abstract Add: contestId: int64 * stage: StageInput -> Task<int64>
+    /// Appends a stage; the contest's first stage opens at `at` with all its teams.
+    abstract Add: contestId: int64 * stage: StageInput * at: DateTimeOffset -> Task<int64>
     abstract SaveSettings: stageId: int64 * settings: StageSettings -> Task<unit>
     /// Deletes the stage; later stages move up.
     abstract Delete: stageId: int64 -> Task<unit>
@@ -93,27 +92,30 @@ type IAccessCodeStore =
     /// Marks an unredeemed code as redeemed and creates its voter, in one transaction. None if it isn't unredeemed.
     abstract Redeem: code: string * at: DateTimeOffset -> Task<int64 option>
 
-type PairingState =
-    | NoPairing
-    | Pending of code: string
-    | Paired of jurorId: int64
+/// A one-time link behind the QR code on a stage page: the device that opens it joins the stage (as an issuer of
+/// access codes on a public stage, as a juror on a jury stage).
+type JoinLink =
+    { Id: int64
+      Token: string
+      StageId: int64
+      CreatedAt: DateTimeOffset
+      Redeemed: bool }
 
-/// Pairings created at or before `notBefore` have expired: they are ignored and deleted on the next TryStart.
-type IPairingStore =
-    /// Deletes expired pairings and any earlier pairing of the device, then stores the new code.
-    /// False if the code already exists.
-    abstract TryStart: deviceId: string * code: string * at: DateTimeOffset * notBefore: DateTimeOffset -> Task<bool>
-    abstract IsPending: code: string * notBefore: DateTimeOffset -> Task<bool>
-    /// Creates a juror in the stage and links it to the pending code in one transaction. None if the code isn't pending.
-    abstract Redeem:
-        code: string * stageId: int64 * jurorName: string * at: DateTimeOffset * notBefore: DateTimeOffset ->
-            Task<int64 option>
-    abstract State: deviceId: string * notBefore: DateTimeOffset -> Task<PairingState>
-    /// Removes the device's redeemed pairing once the device has received its juror cookie.
-    abstract Complete: deviceId: string -> Task<unit>
+type IJoinLinkStore =
+    /// The stage's unredeemed link created after `reuseAfter`; if there is none, deletes the stage's unredeemed links
+    /// and stores a new one with `newToken`. Also returns how many of the stage's links were redeemed after
+    /// `redeemedSince`.
+    abstract Current:
+        stageId: int64 * newToken: (unit -> string) * at: DateTimeOffset * reuseAfter: DateTimeOffset * redeemedSince: DateTimeOffset ->
+            Task<JoinLink * int>
+    abstract Find: token: string -> Task<JoinLink option>
+    /// Marks the link as redeemed if it is unredeemed and was created after `notBefore`. False otherwise.
+    abstract Redeem: token: string * at: DateTimeOffset * notBefore: DateTimeOffset -> Task<bool>
+    /// Like Redeem, and in the same transaction creates a juror in the link's stage with the next free default name
+    /// (Jurors.defaultName). The new juror's id, or None if the link can't be redeemed.
+    abstract RedeemForJuror: token: string * at: DateTimeOffset * notBefore: DateTimeOffset -> Task<int64 option>
+    abstract DeleteUnredeemed: stageId: int64 -> Task<unit>
 
 type ICodeGenerator =
-    abstract PairingCode: unit -> string
-    /// Long random code (≥ 128 bit, URL-safe) for public voting.
+    /// Long random code (≥ 128 bit, URL-safe) for public voting and join links.
     abstract AccessCode: unit -> string
-    abstract DeviceId: unit -> string

@@ -163,7 +163,10 @@ watch(() => props.id, load, { immediate: true })
 
     <section class="card">
       <h2>Phasen <span class="muted">({{ contest.stages.length }})</span></h2>
-      <ol class="stages">
+      <p v-if="!contest.stages.length" class="muted">
+        Noch keine Phase. Die erste Phase, die du hinzufügst, beginnt sofort mit allen Teams.
+      </p>
+      <ol v-else class="stages">
         <li v-for="s in contest.stages" :key="s.id" class="stage" :class="s.status">
           <span class="index">{{ s.position }}</span>
           <RouterLink :to="`/admin/stages/${s.id}`" class="stage-name">{{ s.name }}</RouterLink>
@@ -181,7 +184,7 @@ watch(() => props.id, load, { immediate: true })
           <span v-if="editable && s.status === 'planned'" class="row-actions">
             <button type="button" title="Nach oben" :disabled="!canMove(s, -1)" @click="moveStage(s, -1)">↑</button>
             <button type="button" title="Nach unten" :disabled="!canMove(s, 1)" @click="moveStage(s, 1)">↓</button>
-            <button type="button" title="Löschen" :disabled="contest.stages.length < 2" @click="deleteStage(s)">✕</button>
+            <button type="button" title="Löschen" @click="deleteStage(s)">✕</button>
           </span>
         </li>
       </ol>

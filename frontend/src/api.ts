@@ -43,7 +43,8 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     throw new ApiError(0, 'Netzwerkfehler: Der Server ist nicht erreichbar.')
   }
 
-  if (res.status === 401 && (url.startsWith('/api/admin') || url.startsWith('/api/issue'))) return redirectToLogin()
+  // Issuer devices have no sign-in: the issuing screen shows a message instead.
+  if (res.status === 401 && url.startsWith('/api/admin')) return redirectToLogin()
 
   if (!res.ok) {
     let message = res.statusText || `Anfrage fehlgeschlagen (${res.status})`

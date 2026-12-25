@@ -8,7 +8,7 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
 
     let contestNotFound = NotFound "Wettbewerb nicht gefunden."
 
-    /// The stage a new contest gets when none is given.
+    /// Defaults for a stage added on the contest page.
     let defaultStage: StageInput =
         { Name = "Jurybewertung"
           Kind = Jury
@@ -36,12 +36,11 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
 
     member _.Get(contestId: int64) = getDetails contestId
 
-    /// Creates an open contest; its first stage opens immediately.
+    /// Creates an open contest, possibly without stages; its first stage, if any, opens immediately.
     member _.Create(name: string, teams: TeamInput list, stages: StageInput list) =
         taskResult {
             let! name = Validation.contestName name
             let! teams = teams |> List.traverseResultM Validation.team
-            let stages = if stages.IsEmpty then [ defaultStage ] else stages
             let! stages = stages |> List.traverseResultM Validation.stage
 
             for i, s in List.indexed stages do
@@ -131,7 +130,8 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
             do! contests.SaveTeams(contestId, teams)
         }
 
-    /// Appends a stage. It opens when the stage before it closes. Public stages start with the default options.
+    /// Appends a stage. It opens when the stage before it closes, or right away with all teams if it is the contest's
+    /// first. Public stages start with the default options.
     member _.AddStage(contestId: int64, name: string, kind: StageKind) =
         taskResult {
             let! _ = getOpen contestId
@@ -143,11 +143,11 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
                         Kind = kind
                         Advancement = AllTeams }
 
-            let! id = stages.Add(contestId, stage)
+            let! id = stages.Add(contestId, stage, clock.GetUtcNow())
             return id
         }
 
-    /// Deletes a stage that hasn't opened yet. A contest keeps at least one stage.
+    /// Deletes a stage that hasn't opened yet.
     member _.DeleteStage(contestId: int64, stageId: int64) =
         taskResult {
             let! details = getOpen contestId
@@ -158,7 +158,6 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
                 |> Result.requireSome (NotFound "Phase nicht gefunden.")
 
             do! (overview.Stage.Status = Planned) |> Result.requireTrue (Conflict "Nur Phasen, die noch nicht begonnen haben, können gelöscht werden.")
-            do! (details.Stages.Length > 1) |> Result.requireTrue (Conflict "Ein Wettbewerb braucht mindestens eine Phase.")
             do! stages.Delete stageId
         }
 
@@ -186,7 +185,7 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
             do! stages.Move(stageId, target)
         }
 
-    /// Deletes the contest and everything in it. Its jurors' devices go back to the pairing screen.
+    /// Deletes the contest and everything in it. Its jurors' devices go back to the "scan a QR code" screen.
     member _.Delete(contestId: int64) =
         taskResult {
             let! _ = getDetails contestId

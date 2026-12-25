@@ -13,8 +13,8 @@
     <Compile Include="ContestService.fs" />
     <Compile Include="StageService.fs" />
     <Compile Include="VotingService.fs" />
-    <Compile Include="PairingService.fs" />
     <Compile Include="PublicVotingService.fs" />
+    <Compile Include="JoinService.fs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -124,8 +124,6 @@ type StageService
 
     member _.Get(stageId: int64) = getDetails stageId
 
-    member _.OpenJuryStages() = stages.CurrentStages Jury
-
     /// Criteria can be edited until the stage closes. Once it has jurors, only text and weights can change.
     member _.SaveCriteria(stageId: int64, criteria: CriterionInput list) =
         taskResult {
@@ -236,10 +234,6 @@ type StageService
             let! name = Validation.stageName settings.Name
             let! advancement = Validation.advancement settings.Advancement
 
-            do!
-                (settings.Kind = details.Stage.Kind || not details.IsStructureLocked)
-                |> Result.requireTrue (Conflict "Die Art der Phase kann sich nicht mehr ändern, sobald jemand bewertet oder abstimmt.")
-
             match details.Stage.Status, settings.ClosesAt with
             | Running, closesAt ->
                 do!
@@ -269,16 +263,11 @@ type StageService
                 stages.SaveSettings(
                     stageId,
                     { Name = name
-                      Kind = settings.Kind
                       PublicResults = settings.PublicResults
                       ClosesAt = settings.ClosesAt
                       Advancement = advancement
                       Weights = weights }
                 )
-
-            // A stage that becomes public starts with the default options.
-            if settings.Kind = Public && details.Options.IsEmpty then
-                do! stages.SaveOptions(stageId, Validation.defaultVoteOptions)
         }
 
     /// Changes the teams of an opened later stage (e.g. a wildcard from the previous stage, or a team that withdrew)

@@ -228,7 +228,6 @@ let tests =
 
                   let settings name closesAt weights : StageSettings =
                       { Name = name
-                        Kind = Jury
                         PublicResults = false
                         ClosesAt = closesAt
                         Advancement = TopN 1
@@ -284,7 +283,7 @@ let tests =
                   let! _ =
                       env.Stages.SaveSettings(
                           semiId,
-                          { Name = "Semi"; Kind = Jury; PublicResults = false; ClosesAt = None; Advancement = TopN 1; Weights = [ w pre.Stage.Id 50.0; w semiId 50.0 ] }
+                          { Name = "Semi"; PublicResults = false; ClosesAt = None; Advancement = TopN 1; Weights = [ w pre.Stage.Id 50.0; w semiId 50.0 ] }
                       )
 
                   let! semi = reload env semiId
@@ -342,7 +341,7 @@ let tests =
                   let closesAt = env.Clock.GetUtcNow().AddHours 1.0
 
                   let! _ =
-                      env.Stages.SaveSettings(finalId, { Name = "Final"; Kind = Jury; PublicResults = false; ClosesAt = Some closesAt; Advancement = AllTeams; Weights = [] })
+                      env.Stages.SaveSettings(finalId, { Name = "Final"; PublicResults = false; ClosesAt = Some closesAt; Advancement = AllTeams; Weights = [] })
 
                   let! _ = env.Stages.Close s.Stage.Id
                   let! final = reload env finalId

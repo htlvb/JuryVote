@@ -28,7 +28,6 @@ type KeycloakSettings =
       ClientId: string
       ClientSecret: string
       AdminRole: string
-      IssuerRole: string
       RequireHttpsMetadata: bool }
 
     static member Read(config: IConfiguration) =
@@ -44,11 +43,6 @@ type KeycloakSettings =
           ClientId = required "ClientId"
           ClientSecret = required "ClientSecret"
           AdminRole = required "AdminRole"
-          IssuerRole =
-            match section["IssuerRole"] with
-            | null
-            | "" -> "juryvote-publicvotingaccesscodeissuer"
-            | role -> role
           RequireHttpsMetadata = section.GetValue("RequireHttpsMetadata", true) }
 
 /// Unsafe API requests must carry this header. Browsers don't send custom headers cross-site
@@ -103,6 +97,18 @@ let addAuth (services: IServiceCollection) (keycloak: KeycloakSettings) =
                 o.Cookie.SecurePolicy <- CookieSecurePolicy.SameAsRequest
                 o.Cookie.IsEssential <- true
                 // The expiry is set per sign-in (closing time + 1 h, or 1 day).
+                o.SlidingExpiration <- false
+                apiStatusInsteadOfRedirect o
+        )
+        .AddCookie(
+            Schemes.Issuer,
+            fun o ->
+                o.Cookie.Name <- "juryvote.issuer"
+                o.Cookie.HttpOnly <- true
+                o.Cookie.SameSite <- SameSiteMode.Strict
+                o.Cookie.SecurePolicy <- CookieSecurePolicy.SameAsRequest
+                o.Cookie.IsEssential <- true
+                o.ExpireTimeSpan <- JoinService.DeviceLifetime
                 o.SlidingExpiration <- false
                 apiStatusInsteadOfRedirect o
         )
@@ -169,7 +175,11 @@ let addAuth (services: IServiceCollection) (keycloak: KeycloakSettings) =
         .AddPolicy(
             Policies.Issuer,
             fun p ->
-                p.AddAuthenticationSchemes(Schemes.Admin).RequireAuthenticatedUser().RequireClaim(ClaimNames.Role, keycloak.IssuerRole)
+                p
+                    .AddAuthenticationSchemes(Schemes.Admin, Schemes.Issuer)
+                    .RequireAssertion(fun ctx ->
+                        ctx.User.HasClaim(ClaimNames.Role, keycloak.AdminRole)
+                        || (tryIssuerStageId ctx.User).IsSome)
                 |> ignore
         )
         .AddPolicy(
@@ -197,17 +207,17 @@ let addApp (services: IServiceCollection) (connectionString: string) =
     services.AddSingleton<IJurorStore>(jurorStore) |> ignore
     services.AddSingleton<IJurorSessionCheck>(jurorStore) |> ignore
     services.AddSingleton<IVoteStore>(VoteStore db) |> ignore
-    services.AddSingleton<IPairingStore>(PairingStore db) |> ignore
     services.AddSingleton<IPublicVoteStore>(PublicVoteStore db) |> ignore
     services.AddSingleton<IAccessCodeStore>(AccessCodeStore db) |> ignore
+    services.AddSingleton<IJoinLinkStore>(JoinLinkStore db) |> ignore
     services.AddSingleton<ICodeGenerator>(Codes.RandomCodeGenerator()) |> ignore
     services.AddSingleton<TimeProvider>(TimeProvider.System) |> ignore
     services.AddSingleton<ContestService>() |> ignore
     services.AddSingleton<StageService>() |> ignore
     services.AddHostedService<StageCloser>() |> ignore
     services.AddSingleton<VotingService>() |> ignore
-    services.AddSingleton<PairingService>() |> ignore
     services.AddSingleton<PublicVotingService>() |> ignore
+    services.AddSingleton<JoinService>() |> ignore
 
 /// Resolves a relative SQLite file path against the content root (not the current directory)
 /// and creates the database folder if needed.
@@ -227,10 +237,9 @@ let resolveSqlitePath (contentRoot: string) (connectionString: string) =
 
     builder.ToString()
 
-/// Limits pairing code requests per client IP. Behind a reverse proxy this needs ForwardedHeaders:Enabled,
-/// otherwise all clients share the proxy's address. Jurors on the same venue Wi-Fi may share one public IP,
-/// so the limit must allow a whole jury opening the page at once.
-let addRateLimits (services: IServiceCollection) (pairingRequestsPerMinute: int) (redeemRequestsPerMinute: int) =
+/// Limits anonymous requests that create rows (redeeming codes and join links) per client IP. Behind a reverse proxy
+/// this needs ForwardedHeaders:Enabled, otherwise all clients share the proxy's address.
+let addRateLimits (services: IServiceCollection) (redeemRequestsPerMinute: int) =
     services.AddRateLimiter(fun o ->
         o.RejectionStatusCode <- StatusCodes.Status429TooManyRequests
 
@@ -257,7 +266,6 @@ let addRateLimits (services: IServiceCollection) (pairingRequestsPerMinute: int)
                         )
                 ))
 
-        o.AddPolicy(RateLimits.Pairing, perIp pairingRequestsPerMinute) |> ignore
         // Many visitors may share the venue Wi-Fi's public IP, so this limit is generous.
         o.AddPolicy(RateLimits.Redeem, perIp redeemRequestsPerMinute) |> ignore)
     |> ignore
@@ -286,17 +294,14 @@ let main args =
 
     addApp builder.Services connectionString
 
-    // Cookies are encrypted with these keys; keep them across restarts so jurors don't have to pair again.
+    // Cookies are encrypted with these keys; keep them across restarts so devices don't have to join again.
     match config["DataProtection:KeysPath"] with
     | null
     | "" -> ()
     | path -> builder.Services.AddDataProtection().PersistKeysToFileSystem(IO.DirectoryInfo path) |> ignore
 
     addAuth builder.Services (KeycloakSettings.Read config)
-    addRateLimits
-        builder.Services
-        (config.GetValue("RateLimiting:PairingRequestsPerMinute", 30))
-        (config.GetValue("RateLimiting:RedeemRequestsPerMinute", 300))
+    addRateLimits builder.Services (config.GetValue("RateLimiting:RedeemRequestsPerMinute", 300))
     builder.Services.AddControllers() |> ignore
 
     let app = builder.Build()

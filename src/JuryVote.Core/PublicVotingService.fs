@@ -65,9 +65,6 @@ type PublicVotingService
             | Some at -> at + PublicVotingService.CookieMargin
             | None -> this.Now + PublicVotingService.CookieLifetimeWithoutClosingTime }
 
-    /// Public stages that codes can be issued for.
-    member _.IssuableStages() = stages.CurrentStages Public
-
     /// Name of a public stage for the issuing screen.
     member this.Stage(stageId: int64) =
         taskResult {

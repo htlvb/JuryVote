@@ -27,7 +27,7 @@ module Rows =
           CurrentStageKind: string
           JurorCount: int64 }
 
-    /// Stage columns, plus counts and contest columns for the queries that select them.
+    /// Stage columns, plus counts for the queries that select them.
     [<CLIMutable>]
     type StageRow =
         { Id: int64
@@ -45,9 +45,7 @@ module Rows =
           HasParticipants: int64
           TeamCount: int64
           JurorCount: int64
-          StageCount: int64
-          ContestName: string
-          ContestCreatedAt: string }
+          StageCount: int64 }
 
     [<CLIMutable>]
     type WeightRow = { SourceStageId: int64; Weight: float }
@@ -78,6 +76,14 @@ module Rows =
     type IssuedSlotRow = { Slot: int64; Code: string }
 
     [<CLIMutable>]
+    type JoinLinkRow =
+        { Id: int64
+          Token: string
+          StageId: int64
+          CreatedAt: string
+          RedeemedAt: string }
+
+    [<CLIMutable>]
     type VoterRow =
         { Id: int64
           StageId: int64
@@ -102,11 +108,6 @@ module Rows =
           TeamId: int64
           CriterionId: int64
           Score: int64 }
-
-    [<CLIMutable>]
-    type PairingRow =
-        { Code: string
-          JurorId: Nullable<int64> }
 
     let contest (r: ContestRow) : Contest =
         { Id = r.Id
@@ -455,7 +456,7 @@ type ContestStore(db: SqliteConnectionFactory) =
         member _.Delete contestId =
             task {
                 use! conn = db.OpenAsync()
-                // Teams, stages, criteria, jurors, votes and pairings go with it (ON DELETE CASCADE).
+                // Teams, stages, criteria, jurors, votes, codes and links go with it (ON DELETE CASCADE).
                 let! _ = conn.ExecuteAsync("DELETE FROM contest WHERE id = @id;", {| id = contestId |})
                 ()
             }
@@ -571,32 +572,6 @@ type StageStore(db: SqliteConnectionFactory) =
                               NextStage = next |> Seq.tryHead |> Option.map Rows.stage }
             }
 
-        member _.CurrentStages kind =
-            task {
-                use! conn = db.OpenAsync()
-
-                let! rows =
-                    conn.QueryAsync<Rows.StageRow>(
-                        $"""SELECT {Sql.stageColumns}, c.name AS contest_name, c.created_at AS contest_created_at
-                            FROM stage s JOIN contest c ON c.id = s.contest_id
-                            WHERE s.kind = @kind AND s.opened_at IS NOT NULL AND s.closed_at IS NULL AND c.ended_at IS NULL
-                            ORDER BY c.created_at DESC, c.id DESC;""",
-                        {| kind = Rows.kindToDb kind |}
-                    )
-
-                return
-                    rows
-                    |> Seq.map (fun r ->
-                        let contest: Contest =
-                            { Id = r.ContestId
-                              Name = r.ContestName
-                              CreatedAt = Time.fromDb r.ContestCreatedAt
-                              EndedAt = None }
-
-                        contest, Rows.stage r)
-                    |> List.ofSeq
-            }
-
         member _.SaveCriteria(stageId, criteria) =
             task {
                 use! conn = db.OpenAsync()
@@ -686,7 +661,7 @@ type StageStore(db: SqliteConnectionFactory) =
                 tx.Commit()
             }
 
-        member _.Add(contestId, stage) =
+        member _.Add(contestId, stage, at) =
             task {
                 use! conn = db.OpenAsync()
                 use tx = conn.BeginTransaction()
@@ -694,11 +669,13 @@ type StageStore(db: SqliteConnectionFactory) =
 
                 let! stageId =
                     conn.ExecuteScalarAsync<int64>(
-                        """INSERT INTO stage (contest_id, position, name, kind, closes_at, advance_rule, advance_value, public_results)
+                        """INSERT INTO stage (contest_id, position, name, kind, closes_at, advance_rule, advance_value, public_results, opened_at)
                            VALUES (@contestId, (SELECT COALESCE(MAX(position), 0) + 1 FROM stage WHERE contest_id = @contestId),
-                                   @name, @kind, @closesAt, @rule, @value, @publicResults)
+                                   @name, @kind, @closesAt, @rule, @value, @publicResults,
+                                   CASE WHEN EXISTS (SELECT 1 FROM stage WHERE contest_id = @contestId) THEN NULL ELSE @at END)
                            RETURNING id;""",
                         {| contestId = contestId
+                           at = Time.toDb at
                            name = stage.Name
                            kind = Rows.kindToDb stage.Kind
                            closesAt = stage.ClosesAt |> Option.map Time.toDb |> Option.toObj
@@ -710,6 +687,17 @@ type StageStore(db: SqliteConnectionFactory) =
 
                 do! Sync.saveCriteria conn tx stageId stage.Criteria
                 do! Sync.saveOptions conn tx stageId stage.Options
+
+                // The contest's first stage opened just now: it gets all teams.
+                let! _ =
+                    conn.ExecuteAsync(
+                        """INSERT OR IGNORE INTO stage_team (stage_id, team_id)
+                           SELECT s.id, t.id FROM stage s JOIN team t ON t.contest_id = s.contest_id
+                           WHERE s.id = @stageId AND s.opened_at IS NOT NULL AND s.position = 1;""",
+                        {| stageId = stageId |},
+                        tx
+                    )
+
                 tx.Commit()
                 return stageId
             }
@@ -722,12 +710,11 @@ type StageStore(db: SqliteConnectionFactory) =
 
                 let! _ =
                     conn.ExecuteAsync(
-                        """UPDATE stage SET name = @name, kind = @kind, public_results = @publicResults, closes_at = @closesAt,
+                        """UPDATE stage SET name = @name, public_results = @publicResults, closes_at = @closesAt,
                                             advance_rule = @rule, advance_value = @value
                            WHERE id = @id;""",
                         {| id = stageId
                            name = settings.Name
-                           kind = Rows.kindToDb settings.Kind
                            publicResults = settings.PublicResults
                            closesAt = settings.ClosesAt |> Option.map Time.toDb |> Option.toObj
                            rule = rule
@@ -964,109 +951,6 @@ type VoteStore(db: SqliteConnectionFactory) =
                 return changed = 1
             }
 
-type PairingStore(db: SqliteConnectionFactory) =
-    interface IPairingStore with
-        member _.TryStart(deviceId, code, at, notBefore) =
-            task {
-                use! conn = db.OpenAsync()
-                use tx = conn.BeginTransaction()
-
-                // Housekeeping: codes are only ever created here, so expired ones are removed here, too.
-                let! _ =
-                    conn.ExecuteAsync(
-                        "DELETE FROM pairing WHERE device_id = @deviceId OR created_at <= @notBefore;",
-                        {| deviceId = deviceId
-                           notBefore = Time.toDb notBefore |},
-                        tx
-                    )
-
-                let! inserted =
-                    conn.ExecuteAsync(
-                        "INSERT OR IGNORE INTO pairing (code, device_id, created_at) VALUES (@code, @deviceId, @createdAt);",
-                        {| code = code
-                           deviceId = deviceId
-                           createdAt = Time.toDb at |},
-                        tx
-                    )
-
-                tx.Commit()
-                return inserted = 1
-            }
-
-        member _.IsPending(code, notBefore) =
-            task {
-                use! conn = db.OpenAsync()
-
-                let! pending =
-                    conn.ExecuteScalarAsync<int64>(
-                        "SELECT EXISTS (SELECT 1 FROM pairing WHERE code = @code AND juror_id IS NULL AND created_at > @notBefore);",
-                        {| code = code
-                           notBefore = Time.toDb notBefore |}
-                    )
-
-                return pending = 1L
-            }
-
-        member _.Redeem(code, stageId, jurorName, at, notBefore) =
-            task {
-                use! conn = db.OpenAsync()
-                use tx = conn.BeginTransaction()
-
-                let! jurorId =
-                    conn.ExecuteScalarAsync<int64>(
-                        "INSERT INTO juror (stage_id, name, created_at) VALUES (@stageId, @name, @createdAt) RETURNING id;",
-                        {| stageId = stageId
-                           name = jurorName
-                           createdAt = Time.toDb at |},
-                        tx
-                    )
-
-                let! linked =
-                    conn.ExecuteAsync(
-                        "UPDATE pairing SET juror_id = @jurorId WHERE code = @code AND juror_id IS NULL AND created_at > @notBefore;",
-                        {| jurorId = jurorId
-                           code = code
-                           notBefore = Time.toDb notBefore |},
-                        tx
-                    )
-
-                if linked = 1 then
-                    tx.Commit()
-                    return Some jurorId
-                else
-                    tx.Rollback()
-                    return None
-            }
-
-        member _.State(deviceId, notBefore) =
-            task {
-                use! conn = db.OpenAsync()
-
-                let! row =
-                    conn.QuerySingleOrDefaultAsync<Rows.PairingRow>(
-                        "SELECT code, juror_id FROM pairing WHERE device_id = @deviceId AND created_at > @notBefore;",
-                        {| deviceId = deviceId
-                           notBefore = Time.toDb notBefore |}
-                    )
-
-                if isNull (box row) then return NoPairing
-                elif row.JurorId.HasValue then return Paired row.JurorId.Value
-                else return Pending row.Code
-            }
-
-        member _.Complete deviceId =
-            task {
-                use! conn = db.OpenAsync()
-
-                let! _ =
-                    conn.ExecuteAsync(
-                        "DELETE FROM pairing WHERE device_id = @deviceId AND juror_id IS NOT NULL;",
-                        {| deviceId = deviceId |}
-                    )
-
-                ()
-            }
-
 type PublicVoteStore(db: SqliteConnectionFactory) =
     interface IPublicVoteStore with
         member _.GetVoter voterId =
@@ -1270,4 +1154,154 @@ type AccessCodeStore(db: SqliteConnectionFactory) =
                     else
                         tx.Rollback()
                         return None
+            }
+
+module private JoinLinks =
+    let ofRow (r: Rows.JoinLinkRow) : JoinLink =
+        { Id = r.Id
+          Token = r.Token
+          StageId = r.StageId
+          CreatedAt = Time.fromDb r.CreatedAt
+          Redeemed = not (isNull r.RedeemedAt) }
+
+    [<Literal>]
+    let Columns = "id, token, stage_id, created_at, redeemed_at"
+
+type JoinLinkStore(db: SqliteConnectionFactory) =
+    interface IJoinLinkStore with
+        member _.Current(stageId, newToken, at, reuseAfter, redeemedSince) =
+            task {
+                use! conn = db.OpenAsync()
+                // One transaction (BEGIN IMMEDIATE), so two admin tabs polling at once share one link.
+                use tx = conn.BeginTransaction()
+
+                let! existing =
+                    conn.QueryFirstOrDefaultAsync<Rows.JoinLinkRow>(
+                        $"""SELECT {JoinLinks.Columns} FROM join_link
+                            WHERE stage_id = @stageId AND redeemed_at IS NULL AND created_at > @reuseAfter
+                            ORDER BY id DESC LIMIT 1;""",
+                        {| stageId = stageId
+                           reuseAfter = Time.toDb reuseAfter |},
+                        tx
+                    )
+
+                let! link =
+                    match box existing with
+                    | null ->
+                        task {
+                            let! _ =
+                                conn.ExecuteAsync(
+                                    "DELETE FROM join_link WHERE stage_id = @stageId AND redeemed_at IS NULL;",
+                                    {| stageId = stageId |},
+                                    tx
+                                )
+
+                            let! row =
+                                conn.QuerySingleAsync<Rows.JoinLinkRow>(
+                                    $"""INSERT INTO join_link (token, stage_id, created_at) VALUES (@token, @stageId, @at)
+                                        RETURNING {JoinLinks.Columns};""",
+                                    {| token = newToken ()
+                                       stageId = stageId
+                                       at = Time.toDb at |},
+                                    tx
+                                )
+
+                            return JoinLinks.ofRow row
+                        }
+                    | _ -> Threading.Tasks.Task.FromResult(JoinLinks.ofRow existing)
+
+                let! devices =
+                    conn.ExecuteScalarAsync<int64>(
+                        "SELECT COUNT(*) FROM join_link WHERE stage_id = @stageId AND redeemed_at > @since;",
+                        {| stageId = stageId
+                           since = Time.toDb redeemedSince |},
+                        tx
+                    )
+
+                tx.Commit()
+                return link, int devices
+            }
+
+        member _.Find token =
+            task {
+                use! conn = db.OpenAsync()
+
+                let! row =
+                    conn.QueryFirstOrDefaultAsync<Rows.JoinLinkRow>(
+                        $"SELECT {JoinLinks.Columns} FROM join_link WHERE token = @token;",
+                        {| token = token |}
+                    )
+
+                return
+                    match box row with
+                    | null -> None
+                    | _ -> Some(JoinLinks.ofRow row)
+            }
+
+        member _.Redeem(token, at, notBefore) =
+            task {
+                use! conn = db.OpenAsync()
+
+                // A single statement: of two devices opening the same link at once, only one gets it.
+                let! marked =
+                    conn.ExecuteAsync(
+                        """UPDATE join_link SET redeemed_at = @at
+                           WHERE token = @token AND redeemed_at IS NULL AND created_at > @notBefore;""",
+                        {| token = token
+                           at = Time.toDb at
+                           notBefore = Time.toDb notBefore |}
+                    )
+
+                return marked = 1
+            }
+
+        member _.RedeemForJuror(token, at, notBefore) =
+            task {
+                use! conn = db.OpenAsync()
+                // BEGIN IMMEDIATE: of two devices opening the same link at once, only one gets it, and two jurors
+                // joining at once get different default names.
+                use tx = conn.BeginTransaction()
+
+                let! stageId =
+                    conn.ExecuteScalarAsync<Nullable<int64>>(
+                        """UPDATE join_link SET redeemed_at = @at
+                           WHERE token = @token AND redeemed_at IS NULL AND created_at > @notBefore
+                           RETURNING stage_id;""",
+                        {| token = token
+                           at = Time.toDb at
+                           notBefore = Time.toDb notBefore |},
+                        tx
+                    )
+
+                if not stageId.HasValue then
+                    tx.Rollback()
+                    return None
+                else
+                    let! taken =
+                        conn.QueryAsync<string>("SELECT name FROM juror WHERE stage_id = @stageId;", {| stageId = stageId.Value |}, tx)
+
+                    let! jurorId =
+                        conn.ExecuteScalarAsync<int64>(
+                            "INSERT INTO juror (stage_id, name, created_at) VALUES (@stageId, @name, @createdAt) RETURNING id;",
+                            {| stageId = stageId.Value
+                               name = Jurors.defaultName taken
+                               createdAt = Time.toDb at |},
+                            tx
+                        )
+
+                    tx.Commit()
+                    return Some jurorId
+            }
+
+        member _.DeleteUnredeemed stageId =
+            task {
+                use! conn = db.OpenAsync()
+
+                let! _ =
+                    conn.ExecuteAsync(
+                        "DELETE FROM join_link WHERE stage_id = @stageId AND redeemed_at IS NULL;",
+                        {| stageId = stageId |}
+                    )
+
+                return ()
             }

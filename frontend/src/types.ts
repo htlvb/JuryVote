@@ -124,14 +124,6 @@ export interface Stage {
   previousTeams: Team[]
 }
 
-/** An open jury stage that devices can be paired with. */
-export interface PairingTarget {
-  stageId: number
-  stageName: string
-  contestId: number
-  contestName: string
-}
-
 export interface Vote {
   jurorId: number
   teamId: number
@@ -185,7 +177,6 @@ export interface Ballot {
   contestName: string
   stageName: string
   stageCount: number
-  jurorName: string
   currentTeamId: number | null
   teams: Team[]
   criteria: Criterion[]
@@ -206,7 +197,6 @@ export interface Presentation {
   slides: { rank: number; title: string; subtitle: string; total: number; percent: number; advances: boolean }[]
 }
 
-export type PairingStatus = { status: 'none' } | { status: 'paired' } | { status: 'pending'; code: string }
 
 export interface TeamInput {
   id: number | null
@@ -249,6 +239,16 @@ export interface IssueStage {
   stageName: string
   contestName: string
   closesAt: string | null
+  /** Signed in as admin, not only an issuer device. */
+  isAdmin: boolean
+}
+
+/** The QR code on a stage page that devices join with. */
+export interface JoinLink {
+  token: string
+  expiresAt: string
+  /** Devices that joined in the last 24 hours. */
+  devices: number
 }
 
 export interface IssueScreen {

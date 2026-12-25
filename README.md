@@ -27,12 +27,17 @@ cd frontend && npm install && npm run dev          # UI on http://localhost:5173
 In VS Code: run the task **Dev** (the default build task, Ctrl+Shift+B). It also starts Keycloak. There are also tasks for
 **Server**, **Client** and **Keycloak: up**. The server creates and upgrades the database on startup.
 
-- Jury device: open http://localhost:5173 to see a pairing code and QR code.
+- Jury device: on a jury stage's page, "Jurymitglied verbinden" shows a one-time QR code. The device that scans it
+  becomes a juror ("Jurymitglied 1", renamable on the stage page) and shows the ballot. http://localhost:5173 on a
+  device that hasn't joined asks to scan such a code.
 - Admin: http://localhost:5173/admin. Sign in as `organizer` / `organizer` (has `juryvote-admin`) or as
   `guest` / `guest` (no access).
-- Public voting: http://localhost:5173/issue, signed in as `issuer` / `issuer` (only the issuer role), shows QR codes
-  for open public stages; scanning one opens the voting screen (`/v/<code>`). The realm is imported when the Keycloak
-  container is created: after pulling a realm change, recreate it (`docker compose up -d --force-recreate`).
+- Public voting: on a running public stage's page, "Gerät verbinden" shows a one-time QR code. The device that scans it
+  (no sign-in) shows QR codes for visitors right away, for a day; scanning one of those opens the voting screen
+  (`/v/<code>`). Admins can also open the issuing screen themselves ("Codes ausgeben"). For a phone to reach the app,
+  open the admin page via the computer's network address, not `localhost`.
+- The realm is imported when the Keycloak container is created: after pulling a realm change, recreate it
+  (`docker compose up -d --force-recreate`).
 - The browser camera needs a secure context. `localhost` is fine; to scan from a phone, serve the app over HTTPS
   (e.g. a reverse proxy or a tunnel) or type the code under the QR code.
 
@@ -63,7 +68,7 @@ under `Chaos` and are read on every request, so changes apply without a restart:
 | `ErrorRate` | share answered with 500/503 instead of being processed |
 | `AbortRate` | share whose connection is dropped before processing |
 | `LostResponseRate` | share that is processed (e.g. the vote is saved) but whose response is dropped |
-| `ExcludedPaths` | path prefixes below `/api` that are never touched, e.g. `"/api/jury/pairing"` |
+| `ExcludedPaths` | path prefixes below `/api` that are never touched, e.g. `"/api/join"` |
 
 Injected faults are logged with the `JuryVote.Chaos` category; delayed responses carry an `X-Chaos-Delay` header.
 It is never active outside Development.
@@ -78,7 +83,7 @@ It is never active outside Development.
 | `Keycloak:AdminRole` | Role required for the admin UI (realm or client role), default `juryvote-admin` |
 | `Keycloak:RequireHttpsMetadata` | `true` except for local development |
 | `DataProtection:KeysPath` | Directory for the cookie encryption keys; set it so sessions survive restarts (Docker: `/data/keys`) |
-| `RateLimiting:PairingRequestsPerMinute` | Pairing code requests allowed per client IP and minute, default 30. Jurors on the same Wi-Fi may share one IP |
+| `RateLimiting:RedeemRequestsPerMinute` | Public voting codes and join QR codes redeemed per client IP and minute, default 300. Visitors and jurors on the venue Wi-Fi may share one IP |
 | `ForwardedHeaders:Enabled` | `true` behind a reverse proxy that sets `X-Forwarded-For/-Proto` (trusts any proxy) |
 
 Keycloak client: redirect URI `https://<host>/signin-oidc`, post-logout redirect URI `https://<host>/*`.

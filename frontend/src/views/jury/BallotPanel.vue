@@ -6,7 +6,6 @@ import type { Ballot, Criterion } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
 import logo from '../../assets/logo.svg'
 import EntityIcon from '../../components/EntityIcon.vue'
-import NameTag from '../../components/NameTag.vue'
 
 const props = defineProps<{ initial: Ballot }>()
 const emit = defineEmits<{ ended: [] }>()
@@ -106,7 +105,6 @@ function go(offset: number) {
       <img :src="logo" alt="" class="logo" />
       <div class="who">
         <strong>{{ ballot.contestName }}<template v-if="ballot.stageCount > 1"> · {{ ballot.stageName }}</template></strong>
-        <NameTag kind="juror" :name="ballot.jurorName" class="muted" />
       </div>
       <PollTimer :interval-ms="10000" :action="poll" />
     </header>

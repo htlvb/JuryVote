@@ -15,7 +15,7 @@ module Schemes =
     [<Literal>]
     let Oidc = "Keycloak"
 
-    /// Cookie for jury devices: always carries the device id, plus the juror id once paired.
+    /// Cookie for jury devices: carries the juror id; valid for one day.
     [<Literal>]
     let Juror = "JurorCookie"
 
@@ -23,11 +23,16 @@ module Schemes =
     [<Literal>]
     let Voter = "VoterCookie"
 
+    /// Cookie for devices that issue public voting codes: carries the stage; valid for one day.
+    [<Literal>]
+    let Issuer = "IssuerCookie"
+
 module Policies =
     [<Literal>]
     let Admin = "Admin"
 
-    /// Keycloak users who issue public voting access codes (they don't need the admin role).
+    /// Admins, and devices that scanned the issuer QR code of a stage. Which stage a device may issue codes for is
+    /// checked by the controller (IssueController.CanIssue).
     [<Literal>]
     let Issuer = "Issuer"
 
@@ -38,18 +43,11 @@ module Policies =
     let Voter = "Voter"
 
 module RateLimits =
-    /// Requesting pairing codes: anonymous and creates rows, so it is limited per IP address.
-    [<Literal>]
-    let Pairing = "pairing"
-
-    /// Redeeming public voting codes: anonymous and creates voters, limited per IP address.
+    /// Redeeming public voting codes and join links: anonymous and creates rows, limited per IP address.
     [<Literal>]
     let Redeem = "redeem"
 
 module ClaimNames =
-    [<Literal>]
-    let Device = "juryvote:device"
-
     [<Literal>]
     let JurorId = "juryvote:juror"
 
@@ -57,19 +55,20 @@ module ClaimNames =
     let VoterId = "juryvote:voter"
 
     [<Literal>]
+    let IssuerStage = "juryvote:issuer-stage"
+
+    /// The issuer link the device opened: names the device in access_code.issued_by.
+    [<Literal>]
+    let IssuerLink = "juryvote:issuer-link"
+
+    [<Literal>]
     let Role = "roles"
 
     [<Literal>]
     let Name = "preferred_username"
 
-let jurorPrincipal (deviceId: string) (jurorId: int64 option) =
-    let claims =
-        [ yield Claim(ClaimNames.Device, deviceId)
-          match jurorId with
-          | Some id -> yield Claim(ClaimNames.JurorId, string id)
-          | None -> () ]
-
-    ClaimsPrincipal(ClaimsIdentity(claims, Schemes.Juror))
+let jurorPrincipal (jurorId: int64) =
+    ClaimsPrincipal(ClaimsIdentity([ Claim(ClaimNames.JurorId, string jurorId) ], Schemes.Juror))
 
 let tryJurorId (user: ClaimsPrincipal) =
     match user.FindFirst ClaimNames.JurorId with
@@ -90,7 +89,24 @@ let tryVoterId (user: ClaimsPrincipal) =
         | true, id -> Some id
         | _ -> None
 
-/// The juror is paired and their contest is still open. Checked against the database on every request,
+let issuerPrincipal (stageId: int64) (linkId: int64) =
+    ClaimsPrincipal(
+        ClaimsIdentity([ Claim(ClaimNames.IssuerStage, string stageId); Claim(ClaimNames.IssuerLink, string linkId) ], Schemes.Issuer)
+    )
+
+let private int64Claim (name: string) (user: ClaimsPrincipal) =
+    match user.FindFirst name with
+    | null -> None
+    | claim ->
+        match System.Int64.TryParse claim.Value with
+        | true, id -> Some id
+        | _ -> None
+
+let tryIssuerStageId (user: ClaimsPrincipal) = int64Claim ClaimNames.IssuerStage user
+
+let tryIssuerLinkId (user: ClaimsPrincipal) = int64Claim ClaimNames.IssuerLink user
+
+/// The device is a juror and their stage is still open. Checked against the database on every request,
 /// so ending a contest or removing a juror takes effect immediately.
 type ActiveJurorRequirement() =
     interface IAuthorizationRequirement

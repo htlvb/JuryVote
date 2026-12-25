@@ -16,6 +16,7 @@
     <Compile Include="Controllers/AdminStagesController.fs" />
     <Compile Include="Controllers/IssueController.fs" />
     <Compile Include="Controllers/VoterController.fs" />
+    <Compile Include="Controllers/JoinController.fs" />
     <Compile Include="Chaos.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

@@ -28,10 +28,30 @@ let tests =
                   Expect.equal (c.Stages |> List.map _.TeamCount) [ 2; 0 ] "later stages get teams when they open"
               })
 
-          testEnv "a contest without stages gets one jury stage" (fun env ->
+          testEnv "a contest can start without stages; the first stage added opens with all teams" (fun env ->
               task {
-                  let! s = createWith env [] []
-                  Expect.equal (s.Stage.Name, s.Stage.Kind, s.StageCount) ("Jurybewertung", Jury, 1) "default stage"
+                  let! id = env.Contests.Create("Empty", [ team "A" ], [])
+                  let cid = expectOk id
+                  let! c = getContest env cid
+                  Expect.isEmpty c.Stages "no stages"
+                  Expect.isTrue c.Contest.IsOpen "open"
+                  let! all = env.Contests.List()
+                  let summary = all |> List.find (fun x -> x.Id = cid)
+                  Expect.equal (summary.StageCount, summary.CurrentStageId) (0, None) "listed without a current stage"
+                  let! saved = env.Contests.SaveTeams(cid, (c.Teams |> List.map (fun t -> { Id = Some t.Id; Title = t.Title; Subtitle = t.Subtitle })) @ [ team "B" ])
+                  expectOk saved
+                  let! copy = env.Contests.Duplicate cid
+                  let! copy = getContest env (expectOk copy)
+                  Expect.isEmpty copy.Stages "the copy has no stages either"
+
+                  let! first = env.Contests.AddStage(cid, "Publikum", Public)
+                  let! second = env.Contests.AddStage(cid, "Finale", Jury)
+                  let first, second = expectOk first, expectOk second
+                  let! c = getContest env cid
+                  Expect.equal (c.Stages |> List.map (fun o -> o.Stage.Id, o.Stage.Position, o.Stage.Status, o.TeamCount))
+                      [ first, 1, Open, 2; second, 2, Planned, 0 ] "the first opens with all teams, the next waits"
+                  let! s = reload env first
+                  Expect.isNonEmpty s.Options "public stage with default options"
               })
 
           testEnv "rejects invalid input" (fun env ->
@@ -151,7 +171,6 @@ let tests =
                   let! _ = env.Voting.Vote(ann, d.Teams[0].Id, d.Criteria[0].Id, 3)
                   let! _ = env.Voting.Vote(bob, other.Teams[0].Id, other.Criteria[0].Id, 4)
                   let! _ = env.Stages.SetCurrentTeam(d.Stage.Id, Some d.Teams[0].Id)
-                  let! pending = env.Pairing.Start "dev-x"
                   let! deleted = env.Contests.Delete d.Contest.Id
                   expectOk deleted
 
@@ -168,8 +187,6 @@ let tests =
                   let! r = env.Stages.Results other.Stage.Id
                   let votes = (expectOk r).Votes
                   Expect.equal votes.Length 1 "other contest's votes stay"
-                  let! check = env.Pairing.Check pending
-                  expectOk check // pending codes aren't tied to a contest
 
                   let! again = env.Contests.Delete d.Contest.Id
                   Expect.isTrue (expectError again |> isNotFound) "unknown contest"

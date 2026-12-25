@@ -22,21 +22,25 @@ Several contests can run in parallel.
 ## Contest lifecycle
 
 A contest is a sequence of **stages** (see `docs/plan-stages.md`): jury stages and public voting stages,
-closing (manual or timed), advancement, combined rankings. A contest created without stages gets one jury stage, "Jury vote".
+closing (manual or timed), advancement, combined rankings. A contest can be created without stages.
 
-- A contest is **open** as soon as it is created (no draft state); its first stage opens with it.
+- A contest is **open** as soon as it is created (no draft state). The admin UI creates it without stages; the
+  first stage added on the contest page opens right away with all teams. (The API can also create the stages
+  along with the contest; the first one then opens immediately.)
 - **Stage status:** *Planned* (waits for the stage before it) → *Open* (the contest's current stage, no participants
   yet) → *Running* (at least one juror or voter) → *Closed*. Open and Running stages take jurors or voters and
-  votes and can be closed; going from Open to Running locks the stage's structure (kind, teams, criteria ranges or
+  votes and can be closed; going from Open to Running locks the stage's structure (teams, criteria ranges or
   vote option points and counts, closing mode). Removing the last juror makes a jury stage Open again.
 - Exactly one stage is current (Open or Running) at a time. **Closing** a stage applies its advancement rule (all teams / top N /
   minimum points / minimum %; teams tied at the cut-off all advance) and opens the next stage with those teams.
   Closing the last stage **ends** the contest.
 - An ended contest is **archived**: read-only, results and presentations stay available, it can still be duplicated.
   Closed stages and ended contests can't be reopened. Juror cookies of a closed stage stop working.
-- **Stages** that haven't opened can be added, reordered and deleted on the contest page (a contest keeps at least
-  one stage). On the stage page: name, advancement rule and weights can change until the stage closes; the closing
-  mode (manually / at a fixed time in the future) only while it is Planned or Open.
+- A stage's **kind** (jury / public) is chosen when it is created and never changes: when adding it on the
+  contest page.
+- **Stages** that haven't opened can be added, reordered and deleted on the contest page. On the stage page: name,
+  advancement rule and weights can change until the stage closes; the closing mode (manually / at a fixed time in
+  the future) only while it is Planned or Open.
 - A stage with a **closing time** refuses votes from that time on and is closed by a background check (every 5 s),
   recorded at the scheduled time; the next stage opens as usual.
 - **Teams** can be edited (add, remove, reorder) only while the first stage is Open. The teams of a later stage can
@@ -46,10 +50,10 @@ closing (manual or timed), advancement, combined rankings. A contest created wit
   Running.
 - A contest (open or ended) can be **deleted**, together with its teams, stages, criteria, vote options, jurors,
   voters, access codes and votes. Its
-  jurors' devices go back to the pairing screen.
+  jurors' devices go back to the screen that asks them to scan a QR code.
 - **Duplicate** copies the name (+ " (copy)") and the stages with their criteria, vote options, result visibility and
   rules, not teams, jurors, voters or votes. The copy is open.
-- A juror can only be added to an open jury stage that has at least one team and one criterion.
+- Jurors can only join an open jury stage that has at least one team and one criterion.
 
 ## Scoring
 
@@ -63,36 +67,46 @@ Jury stages (public stages: see Public voting):
   and "minimum %" use Overall; "minimum points" uses this stage's points.
 - Missing votes: per juror × team, the number of unscored criteria.
 
-## Onboarding (pairing)
+## Joining a stage (QR code)
 
-1. A device without a valid juror cookie asks the server for a pairing code. The server creates a random
-   8-character code (unambiguous alphabet) bound to the device's cookie. Any earlier code of that device stops working.
-2. The device shows the code as text and as a QR code (URL `/admin/pair?code=…`).
-3. The admin scans the QR code (camera in the app, or the phone's camera app opening the URL) or types the code,
-   picks an open jury stage and enters a name. This always creates a **new** juror in that stage
-   (two jury stages with the same people need two scans).
-   A code expires after 24 hours (it can't be redeemed or picked up any more). Expired codes are deleted whenever
-   a new code is requested. Code requests are rate-limited per IP address (default 30 per minute).
-4. The device polls (2 s). Once the code has been redeemed it gets a juror cookie (valid 1 day) and can vote right away.
-5. If the juror cookie is invalid, the juror was removed or the stage closed, the device shows a new pairing code.
+Jury devices and the devices that issue public voting codes join the same way, without accounts:
+
+1. On the page of an open stage the admin shows a QR code ("Jurymitglied verbinden" on jury stages, "Gerät
+   verbinden" on public stages). It holds a one-time link `/i/<token>` (132 bit).
+2. The device that opens it joins the stage; the stage's kind decides what it becomes:
+   - **Jury stage:** a new juror with a juror cookie (valid one day, not sliding), straight to the ballot. The juror
+     gets a default name, the first free "Jurymitglied n" of the stage. Only admins see names (the device shows none);
+     they can rename jurors. Two jury stages with the same people need two scans.
+   - **Public stage:** an issuer device, see Public voting.
+3. Each link works once: of two devices opening it at once, one joins. After a device has joined, the page shows a
+   new link. Unused links expire after 15 minutes (the page replaces its link after 10, so the one shown stays valid
+   while the page polls every 2 s) and when the QR code is hidden. Opening links is rate-limited per IP address
+   (default 300 per minute).
+4. A device that already belongs to the link's stage (juror or issuer) and opens a link of that stage again keeps its
+   cookie without using the link up. A juror of another stage, or a removed juror, becomes a new juror.
+5. A jury stage shows no QR code until it has teams and criteria.
+6. If the juror cookie is invalid, the juror was removed or the stage closed, the device asks to scan a QR code.
 
 ## Jury UI (mobile first)
 
 - Switch freely between all teams. The "now pitching" team (set by the admin) is selected when it changes.
 - Tap a score to save it immediately. No "saving" indicator. **Only failed saves** are marked; the juror taps again.
 - A juror sees only their own scores.
-- Polls the ballot every 10 s (stage closed → pairing screen). A poll doesn't overwrite a score that is still being
+- Polls the ballot every 10 s (stage closed → "scan a QR code" screen). A poll doesn't overwrite a score that is still being
   saved or was tapped or saved after the poll started (its answer may predate the change).
 
 ## Public voting
 
-- **Issuing** (role `juryvote-publicvotingaccesscodeissuer`, configurable as `Keycloak:IssuerRole`; admins don't have
-  it by default): `/issue` lists the open public stages, `/issue/<stage>` fills the screen with 1, 2 or 4 QR codes (no tile numbers)
+- **Issuer devices:** a device that joins a public stage through its QR code (see Joining a stage) gets an issuer
+  cookie for that stage (valid for exactly one day, not sliding) and goes straight to the issuing screen. The page
+  shows how many devices joined in the last 24 h. Devices issue codes only for their stage and can't use any admin API; admins can issue codes for every stage
+  ("Codes ausgeben" on the contest list and the stage page). There are no issuer accounts or Keycloak roles.
+- **Issuing:** `/issue/<stage>` fills the screen with 1, 2 or 4 QR codes (no tile numbers)
   (`?tiles=4` presets the layout; otherwise the last one used on the device). Each tile shows its own single-use code;
   when it is redeemed, only that tile changes. Codes have 132 bit, belong to one screen (a random id per browser tab)
   and tile, and expire when their tile is dropped from the layout or the stage closes. The screen polls every 2 s
-  (no countdown) and shows how many of its codes were redeemed. Issuers can't use any admin API. Admins who also
-  have the role see "Issue codes" links on the contest list and the stage page.
+  (no countdown) and shows how many of its codes were redeemed. A device whose cookie has expired, or that never
+  joined, sees a message to scan the stage page's QR code.
 - **Redeeming:** the QR code opens `/v/<code>`; the page redeems it with a POST (rate-limited per IP, default
   300/min: visitors share the venue's IP) and continues at `/v`. The server creates a voter and sets the voter
   cookie (until closing time + 1 h, or 1 day without a closing time). A phone that already votes in that stage keeps
@@ -119,34 +133,39 @@ Jury stages (public stages: see Public voting):
 - **Scoring:** points per team = Σ points of the options given; % = share of the best team's points (used for
   combined rankings and "minimum %").
 - Vote options: names can change until the stage closes; points, counts and the set of options only until the first
-  voter. The kind of a stage can change until it is running; a stage that becomes public gets the default options.
+  voter. A public stage starts with the default options.
 
 ## Admin UI
 
 - Sign-in through Keycloak (OIDC). Requires the role `juryvote-admin` (realm role or client role).
-- Contests: list (open / archived), create, rename, edit teams, duplicate, delete. The contest page lists the
-  stages with their status.
-- Stage page: "now pitching" as one button per team (open stage; clicking the marked team again clears it),
-  results (polls every 5 s while open: ranking, juror × team matrix with missing votes, per-team criterion details,
-  CSV export), "Advances" preview of the rule (ties marked), jury list with "Scan juror", rename and remove (removes
-  their votes), teams of an opened later stage, settings, criteria, "Close stage". Public stages show voter
-  statistics, option counts per team and the vote options instead of the jury sections, plus "Issue codes" for
-  issuers.
+- Contests: list (open / archived), create (name only), rename, edit teams, duplicate, delete.
+  The contest page lists the stages with their status.
+- Stage page, from the top: header (kind, status, "Close stage", CSV export, presentation once closed), settings
+  (until closed), "now pitching" as one button per team (open stage; clicking the marked team again clears it),
+  statistics, ranking with the "Advances" preview of the rule (ties marked); results poll every 5 s while open.
+  Jury stages then show the juror × team matrix with missing votes, per-team criterion details, the jury list with
+  "Scan juror", rename and remove (removes their votes), the teams of an opened later stage and the criteria.
+  Public stages show option counts per team in the ranking, the issuer QR code ("Gerät verbinden") and "Codes
+  ausgeben" while running, the teams of an opened later stage and the vote options. Editors keep unsaved input while
+  the page polls and while another section is saved.
+- Frontend structure: `StageView.vue` loads the stage and shows `stage/JuryStage.vue` or `stage/PublicStage.vue`;
+  sections that differ only in texts (header, settings, "now pitching", statistics, ranking, teams) are shared
+  components in `stage/`, the rest belongs to one kind.
 - Presentation (closed stages only), two modes: one team per slide from last rank to first, or all on one slide.
   The last stage shows the final ranking; earlier stages show only the advancing teams (alphabetically on the
   "all" slide). Scores can be shown or hidden. No polling.
 
 ## QR codes
 
-All QR codes (jury pairing screen, issuing screen) use the component `QrCode`: dark on white, and while any QR code
+All QR codes (the join QR code on the stage page, issuing screen) use the component `QrCode`: dark on white, and while any QR code
 is shown the screen stays on (Screen Wake Lock API; needs HTTPS or localhost, taken again when the page becomes
 visible). Web pages can't change the screen brightness; the white background is the brightest a page can be.
 
 ## Polling
 
 Every polling screen shows a countdown. Clicking it refreshes immediately and restarts the countdown.
-Rule: intervals below 5 seconds poll in the background without a countdown (currently the jury pairing screen and
-the issuing screen, 2 s).
+Rule: intervals below 5 seconds poll in the background without a countdown (currently the join QR code on the stage
+page and the issuing screen, 2 s).
 
 ## Technical
 
@@ -155,7 +174,8 @@ the issuing screen, 2 s).
   in order at startup; applied versions are recorded in `schema_version`.
 - Core logic (`JuryVote.Core`): pure scoring, plus services that depend on small, specific interfaces and on `TimeProvider`.
   Controllers only translate HTTP ↔ service calls. No `IOptions`.
-- Auth: cookie-based with policies `Admin` (admin cookie + role claim), `Issuer` (admin cookie + issuer role claim),
+- Auth: cookie-based with policies `Admin` (admin cookie + role claim), `Issuer` (admin, or issuer cookie; the
+  controller checks the device's stage),
   `Juror` (juror cookie + a database check that the juror exists and the contest is open) and `Voter` (voter cookie;
   the services check the stage).
   CSRF: SameSite cookies plus a required `X-JuryVote` header on unsafe API requests.
