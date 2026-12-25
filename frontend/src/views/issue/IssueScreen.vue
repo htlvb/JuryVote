@@ -109,12 +109,12 @@ onBeforeUnmount(() => {
 <template>
   <div class="issue">
     <header class="toolbar">
-      <RouterLink to="/issue" class="exit">‹ Back</RouterLink>
+      <RouterLink to="/issue" class="exit">‹ Zurück</RouterLink>
       <span class="title">
         <template v-if="stage">{{ stage.contestName }} · {{ stage.stageName }}</template>
       </span>
-      <span v-if="screen" class="count">{{ screen.issued }} {{ screen.issued === 1 ? 'code' : 'codes' }} issued</span>
-      <span class="layouts" role="group" aria-label="Codes on screen">
+      <span v-if="screen" class="count">{{ screen.issued }} {{ screen.issued === 1 ? 'Code' : 'Codes' }} ausgegeben</span>
+      <span class="layouts" role="group" aria-label="Codes am Bildschirm">
         <button
           v-for="n in LAYOUTS"
           :key="n"
@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
           {{ n }}
         </button>
       </span>
-      <button type="button" @click="toggleFullscreen">Fullscreen</button>
+      <button type="button" @click="toggleFullscreen">Vollbild</button>
       <PollTimer v-if="!closed" :interval-ms="2000" :action="poll" immediate />
     </header>
 

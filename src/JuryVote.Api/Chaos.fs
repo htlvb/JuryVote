@@ -102,7 +102,7 @@ let middleware (config: IConfiguration) (logger: ILogger) (random: Random) =
                         logger.LogWarning("Chaos: answering {Request} with {Status}", request, status)
                         ctx.Response.StatusCode <- status
                         ctx.Response.Headers["X-Chaos"] <- "error"
-                        do! ctx.Response.WriteAsJsonAsync {| error = $"Chaos: simulated server error ({status})." |}
+                        do! ctx.Response.WriteAsJsonAsync {| error = $"Chaos: simulierter Serverfehler ({status})." |}
                     | Abort ->
                         logger.LogWarning("Chaos: dropping the connection of {Request} before processing", request)
                         ctx.Abort()

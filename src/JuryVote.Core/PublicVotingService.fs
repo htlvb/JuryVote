@@ -45,15 +45,15 @@ type PublicVotingService
     member private _.GetPublic(stageId: int64) =
         taskResult {
             let! details = stages.Get stageId
-            let! details = details |> Result.requireSome (NotFound "Stage not found.")
-            do! (details.Stage.Kind = Public) |> Result.requireTrue (NotFound "Stage not found.")
+            let! details = details |> Result.requireSome (NotFound "Phase nicht gefunden.")
+            do! (details.Stage.Kind = Public) |> Result.requireTrue (NotFound "Phase nicht gefunden.")
             return details
         }
 
     member private this.Load(voterId: int64) =
         taskResult {
             let! voter = publicVotes.GetVoter voterId
-            let! voter = voter |> Result.requireSome (NotFound "Voter not found.")
+            let! voter = voter |> Result.requireSome (NotFound "Abstimmende Person nicht gefunden.")
             let! details = this.GetPublic voter.StageId
             return voter, details
         }
@@ -79,20 +79,20 @@ type PublicVotingService
     /// screen no longer shows expire. Polled by the screen.
     member this.Issue(stageId: int64, screenId: string, slots: int, issuedBy: string) =
         taskResult {
-            do! layouts.Contains slots |> Result.requireTrue (Invalid "A screen shows 1, 2 or 4 codes.")
+            do! layouts.Contains slots |> Result.requireTrue (Invalid "Ein Bildschirm zeigt 1, 2 oder 4 Codes.")
 
             do!
                 (not (String.IsNullOrEmpty screenId)
                  && screenId.Length <= 64
                  && screenId |> Seq.forall (fun c -> Char.IsAsciiLetterOrDigit c || c = '-' || c = '_'))
-                |> Result.requireTrue (Invalid "Invalid screen id.")
+                |> Result.requireTrue (Invalid "Ungültige Bildschirm-ID.")
 
             let! details = this.GetPublic stageId
-            do! this.TakesVotes details.Stage |> Result.requireTrue (Conflict "The voting has closed.")
+            do! this.TakesVotes details.Stage |> Result.requireTrue (Conflict "Die Abstimmung ist beendet.")
 
             do!
                 (not details.Teams.IsEmpty && not details.Options.IsEmpty)
-                |> Result.requireTrue (Conflict "The stage needs teams and vote options before codes can be issued.")
+                |> Result.requireTrue (Conflict "Die Phase braucht Teams und Stimmoptionen, bevor Codes ausgegeben werden können.")
 
             let! issued = codes.Sync(stageId, screenId, slots, generator.AccessCode, issuedBy, this.Now)
             return issued
@@ -102,12 +102,12 @@ type PublicVotingService
     /// code stays unused.
     member this.Redeem(code: string, existingVoterId: int64 option) =
         taskResult {
-            let invalid = NotFound "The code is unknown or has already been used."
+            let invalid = NotFound "Der Code ist unbekannt oder wurde bereits verwendet."
             let code = if isNull code then "" else code.Trim()
             let! stageId = codes.StageOf code
             let! stageId = stageId |> Result.requireSome invalid
             let! details = this.GetPublic stageId
-            do! this.TakesVotes details.Stage |> Result.requireTrue (Conflict "The voting has closed.")
+            do! this.TakesVotes details.Stage |> Result.requireTrue (Conflict "Die Abstimmung ist beendet.")
 
             let! existing =
                 match existingVoterId with
@@ -125,7 +125,7 @@ type PublicVotingService
     member this.Ballot(voterId: int64) =
         taskResult {
             let! voter, details = this.Load voterId
-            do! this.TakesVotes details.Stage |> Result.requireTrue (Conflict "The voting has closed.")
+            do! this.TakesVotes details.Stage |> Result.requireTrue (Conflict "Die Abstimmung ist beendet.")
             let! own = publicVotes.ForVoter voterId
 
             return
@@ -141,8 +141,8 @@ type PublicVotingService
     member this.Vote(voterId: int64, teamId: int64, optionId: int64 option) =
         taskResult {
             let! _, details = this.Load voterId
-            do! this.TakesVotes details.Stage |> Result.requireTrue (Conflict "The voting has closed.")
-            do! details.Teams |> List.exists (fun t -> t.Id = teamId) |> Result.requireTrue (Invalid "Unknown team.")
+            do! this.TakesVotes details.Stage |> Result.requireTrue (Conflict "Die Abstimmung ist beendet.")
+            do! details.Teams |> List.exists (fun t -> t.Id = teamId) |> Result.requireTrue (Invalid "Unbekanntes Team.")
 
             let! maxCount =
                 match optionId with
@@ -150,20 +150,20 @@ type PublicVotingService
                     details.Options
                     |> List.tryFind (fun o -> o.Id = id)
                     |> Option.map _.Count
-                    |> Result.requireSome (Invalid "Unknown vote option.")
+                    |> Result.requireSome (Invalid "Unbekannte Stimmoption.")
                 | None -> Ok 0
 
             match! publicVotes.Set(voterId, teamId, optionId, maxCount, this.Now) with
             | Saved -> return ()
-            | LimitReached -> return! Error(Conflict "No votes of this kind left.")
-            | NotTakingVotes -> return! Error(Conflict "The voting has closed.")
+            | LimitReached -> return! Error(Conflict "Keine Stimmen dieser Art mehr übrig.")
+            | NotTakingVotes -> return! Error(Conflict "Die Abstimmung ist beendet.")
         }
 
     /// After closing: the ranking if the stage's result is public.
     member this.Result(voterId: int64) =
         taskResult {
             let! _, details = this.Load voterId
-            do! (not (this.TakesVotes details.Stage)) |> Result.requireTrue (Conflict "The voting is still open.")
+            do! (not (this.TakesVotes details.Stage)) |> Result.requireTrue (Conflict "Die Abstimmung läuft noch.")
 
             if details.Stage.PublicResults then
                 let! stageVotes = publicVotes.ForStage details.Stage.Id

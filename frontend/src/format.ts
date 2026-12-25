@@ -1,5 +1,5 @@
-const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 })
-const dateTime = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
+const number = new Intl.NumberFormat('de-AT', { maximumFractionDigits: 2 })
+const dateTime = new Intl.DateTimeFormat('de-AT', { dateStyle: 'medium', timeStyle: 'short' })
 
 export const fmt = (n: number | null | undefined) => (n == null ? '–' : number.format(n))
 export const fmtPercent = (n: number) => `${number.format(n)} %`

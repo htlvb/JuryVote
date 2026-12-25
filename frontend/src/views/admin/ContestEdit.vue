@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { api, errorMessage } from '../../api'
-import { fmtDate } from '../../format'
+import { fmt, fmtDate } from '../../format'
 import type { Contest, StageOverview, TeamInput } from '../../types'
 import EntityIcon from '../../components/EntityIcon.vue'
 import NameTag from '../../components/NameTag.vue'
@@ -22,18 +22,18 @@ const currentStage = computed(() => {
   const stages = contest.value?.stages ?? []
   return stages.find((s) => s.status === 'open' || s.status === 'running') ?? [...stages].reverse().find((s) => s.status === 'closed')
 })
-const statusLabel = (s: StageOverview) => ({ planned: 'Planned', open: 'Open', running: 'Running', closed: 'Closed' })[s.status]
+const statusLabel = (s: StageOverview) => ({ planned: 'Geplant', open: 'Offen', running: 'Läuft', closed: 'Abgeschlossen' })[s.status]
 const ruleLabel = (s: StageOverview) => {
   const a = s.advancement
   switch (a.rule) {
     case 'top':
-      return `top ${a.value} advance`
+      return `die besten ${a.value} kommen weiter`
     case 'minPoints':
-      return `≥ ${a.value} points advance`
+      return `ab ${fmt(a.value)} Punkten weiter`
     case 'minPercent':
-      return `≥ ${a.value} % advance`
+      return `ab ${fmt(a.value)} % weiter`
     default:
-      return 'all advance'
+      return 'alle kommen weiter'
   }
 }
 
@@ -72,18 +72,18 @@ const addStage = () =>
   run(async () => {
     await api.post(`${base.value}/stages`, { name: newStageName.value, kind: newStageKind.value })
     newStageName.value = ''
-  }, 'Stage added. Set its criteria and rule on the stage page.')
+  }, 'Phase hinzugefügt. Kriterien und Regel legst du auf der Seite der Phase fest.')
 const moveStage = (s: StageOverview, offset: number) =>
-  run(() => api.post(`${base.value}/stages/${s.id}/move`, { offset }), 'Stage moved.')
+  run(() => api.post(`${base.value}/stages/${s.id}/move`, { offset }), 'Phase verschoben.')
 function deleteStage(s: StageOverview) {
-  if (!confirm(`Delete the stage “${s.name}” with its criteria?`)) return
-  void run(() => api.del(`${base.value}/stages/${s.id}`), 'Stage deleted.')
+  if (!confirm(`Die Phase „${s.name}“ mit ihren Kriterien löschen?`)) return
+  void run(() => api.del(`${base.value}/stages/${s.id}`), 'Phase gelöscht.')
 }
 const canMove = (s: StageOverview, offset: number) =>
   s.status === 'planned' && contest.value?.stages.find((x) => x.position === s.position + offset)?.status === 'planned'
 
-const saveName = () => run(() => api.put(`${base.value}/name`, { name: name.value }), 'Name saved.')
-const saveTeams = () => run(() => api.put(`${base.value}/teams`, { teams: teams.value }), 'Teams saved.')
+const saveName = () => run(() => api.put(`${base.value}/name`, { name: name.value }), 'Name gespeichert.')
+const saveTeams = () => run(() => api.put(`${base.value}/teams`, { teams: teams.value }), 'Teams gespeichert.')
 
 function move<T>(list: T[], index: number, offset: number) {
   const target = index + offset
@@ -110,14 +110,14 @@ watch(() => props.id, load, { immediate: true })
       <div>
         <h1>{{ contest.name }}</h1>
         <p class="muted">
-          <span class="badge" :class="contest.isOpen ? 'open' : 'ended'">{{ contest.isOpen ? 'Open' : 'Ended' }}</span>
-          created {{ fmtDate(contest.createdAt) }}
-          <template v-if="contest.endedAt"> · ended {{ fmtDate(contest.endedAt) }}</template>
+          <span class="badge" :class="contest.isOpen ? 'open' : 'ended'">{{ contest.isOpen ? 'Offen' : 'Beendet' }}</span>
+          erstellt am {{ fmtDate(contest.createdAt) }}
+          <template v-if="contest.endedAt"> · beendet am {{ fmtDate(contest.endedAt) }}</template>
         </p>
       </div>
       <div class="actions">
         <RouterLink v-if="currentStage" class="button primary" :to="`/admin/stages/${currentStage.id}`">
-          {{ contest.isOpen ? 'Open stage' : 'Results' }}
+          {{ contest.isOpen ? 'Aktuelle Phase' : 'Ergebnisse' }}
         </RouterLink>
       </div>
     </div>
@@ -126,75 +126,75 @@ watch(() => props.id, load, { immediate: true })
     <p v-if="notice" class="notice">{{ notice }}</p>
 
     <section v-if="editable" class="card">
-      <h2>General</h2>
+      <h2>Allgemein</h2>
       <form class="row" @submit.prevent="saveName">
-        <input v-model="name" maxlength="200" required aria-label="Contest name" />
-        <button :disabled="name === contest.name">Save name</button>
+        <input v-model="name" maxlength="200" required aria-label="Name des Wettbewerbs" />
+        <button :disabled="name === contest.name">Name speichern</button>
       </form>
     </section>
 
     <section class="card">
       <h2><EntityIcon kind="team" /> Teams <span class="muted">({{ contest.teams.length }})</span></h2>
-      <p v-if="editable && contest.teamsLocked" class="muted">Teams are fixed because the first stage has jury members.</p>
-      <p v-if="teamsEditable && !teams.length" class="muted">Add the teams in pitch order.</p>
+      <p v-if="editable && contest.teamsLocked" class="muted">Die Teams stehen fest, weil in der ersten Phase schon bewertet oder abgestimmt wird.</p>
+      <p v-if="teamsEditable && !teams.length" class="muted">Lege die Teams in der Reihenfolge der Pitches an.</p>
       <ol class="editor">
         <li v-for="(t, i) in teams" :key="t.id ?? `new-${i}`" class="editor-row">
           <span class="index">{{ i + 1 }}</span>
           <template v-if="teamsEditable">
-            <input v-model="t.title" placeholder="Title (e.g. product name)" maxlength="200" />
-            <input v-model="t.subtitle" placeholder="Subtitle (e.g. team members)" maxlength="300" />
+            <input v-model="t.title" placeholder="Name (z. B. Produktname)" maxlength="200" />
+            <input v-model="t.subtitle" placeholder="Untertitel (z. B. Teammitglieder)" maxlength="300" />
           </template>
           <template v-else>
             <NameTag kind="team" :name="t.title" class="text" />
             <span class="text muted">{{ t.subtitle }}</span>
           </template>
           <span v-if="teamsEditable" class="row-actions">
-            <button type="button" title="Move up" :disabled="i === 0" @click="move(teams, i, -1)">↑</button>
-            <button type="button" title="Move down" :disabled="i === teams.length - 1" @click="move(teams, i, 1)">↓</button>
-            <button type="button" title="Remove" @click="teams.splice(i, 1)">✕</button>
+            <button type="button" title="Nach oben" :disabled="i === 0" @click="move(teams, i, -1)">↑</button>
+            <button type="button" title="Nach unten" :disabled="i === teams.length - 1" @click="move(teams, i, 1)">↓</button>
+            <button type="button" title="Entfernen" @click="teams.splice(i, 1)">✕</button>
           </span>
         </li>
       </ol>
       <div v-if="teamsEditable" class="row">
-        <button type="button" @click="addTeam">+ Add team</button>
-        <button type="button" class="primary" :disabled="!teamsDirty" @click="saveTeams">Save teams</button>
+        <button type="button" @click="addTeam">+ Team hinzufügen</button>
+        <button type="button" class="primary" :disabled="!teamsDirty" @click="saveTeams">Teams speichern</button>
       </div>
     </section>
 
     <section class="card">
-      <h2>Stages <span class="muted">({{ contest.stages.length }})</span></h2>
+      <h2>Phasen <span class="muted">({{ contest.stages.length }})</span></h2>
       <ol class="stages">
         <li v-for="s in contest.stages" :key="s.id" class="stage" :class="s.status">
           <span class="index">{{ s.position }}</span>
           <RouterLink :to="`/admin/stages/${s.id}`" class="stage-name">{{ s.name }}</RouterLink>
           <span class="badge" :class="s.status">{{ statusLabel(s) }}</span>
           <span class="muted small">
-            {{ s.kind === 'jury' ? 'Jury vote' : 'Public voting' }}
+            {{ s.kind === 'jury' ? 'Jurybewertung' : 'Publikumsvoting' }}
             <template v-if="s.status !== 'planned'">
               · <EntityIcon kind="team" /> {{ s.teamCount }} ·
-              <template v-if="s.kind === 'public'">{{ s.jurorCount }} voters</template>
+              <template v-if="s.kind === 'public'">{{ s.jurorCount }} Abstimmende</template>
               <template v-else><EntityIcon kind="juror" /> {{ s.jurorCount }}</template>
             </template>
             <template v-if="s.position < contest.stages.length"> · {{ ruleLabel(s) }}</template>
-            <template v-if="s.closesAt && s.status !== 'closed'"> · closes {{ fmtDate(s.closesAt) }}</template>
+            <template v-if="s.closesAt && s.status !== 'closed'"> · endet {{ fmtDate(s.closesAt) }}</template>
           </span>
           <span v-if="editable && s.status === 'planned'" class="row-actions">
-            <button type="button" title="Move up" :disabled="!canMove(s, -1)" @click="moveStage(s, -1)">↑</button>
-            <button type="button" title="Move down" :disabled="!canMove(s, 1)" @click="moveStage(s, 1)">↓</button>
-            <button type="button" title="Delete" :disabled="contest.stages.length < 2" @click="deleteStage(s)">✕</button>
+            <button type="button" title="Nach oben" :disabled="!canMove(s, -1)" @click="moveStage(s, -1)">↑</button>
+            <button type="button" title="Nach unten" :disabled="!canMove(s, 1)" @click="moveStage(s, 1)">↓</button>
+            <button type="button" title="Löschen" :disabled="contest.stages.length < 2" @click="deleteStage(s)">✕</button>
           </span>
         </li>
       </ol>
       <form v-if="editable" class="row add-stage" @submit.prevent="addStage">
-        <input v-model="newStageName" placeholder="Name of a new stage (e.g. Final)" maxlength="100" required />
-        <select v-model="newStageKind" aria-label="Kind" class="kind">
-          <option value="jury">Jury vote</option>
-          <option value="public">Public voting</option>
+        <input v-model="newStageName" placeholder="Name einer neuen Phase (z. B. Finale)" maxlength="100" required />
+        <select v-model="newStageKind" aria-label="Art" class="kind">
+          <option value="jury">Jurybewertung</option>
+          <option value="public">Publikumsvoting</option>
         </select>
-        <button :disabled="!newStageName.trim()">+ Add stage</button>
+        <button :disabled="!newStageName.trim()">+ Phase hinzufügen</button>
       </form>
       <p class="muted small">
-        Stages run one after another. Closing a stage opens the next one with the teams its rule selects.
+        Die Phasen laufen nacheinander. Wird eine Phase abgeschlossen, beginnt die nächste mit den Teams, die nach ihrer Regel weiterkommen.
       </p>
     </section>
   </template>

@@ -237,7 +237,7 @@ let addRateLimits (services: IServiceCollection) (pairingRequestsPerMinute: int)
         o.OnRejected <-
             Func<OnRejectedContext, CancellationToken, ValueTask>(fun ctx ct ->
                 ValueTask(
-                    ctx.HttpContext.Response.WriteAsJsonAsync({| error = "Too many requests. Please wait a minute and try again." |}, ct)
+                    ctx.HttpContext.Response.WriteAsJsonAsync({| error = "Zu viele Anfragen. Bitte warte eine Minute und versuche es dann erneut." |}, ct)
                 ))
 
         let perIp (permitsPerMinute: int) =
@@ -268,7 +268,7 @@ let requireCsrfHeader (ctx: HttpContext) (next: RequestDelegate) =
 
     if ctx.Request.Path.StartsWithSegments(PathString "/api") && not safe && not (ctx.Request.Headers.ContainsKey CsrfHeader) then
         ctx.Response.StatusCode <- StatusCodes.Status400BadRequest
-        ctx.Response.WriteAsJsonAsync {| error = $"Missing {CsrfHeader} header." |}
+        ctx.Response.WriteAsJsonAsync {| error = $"Der Header {CsrfHeader} fehlt." |}
     else
         next.Invoke ctx
 

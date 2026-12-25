@@ -38,8 +38,8 @@ In VS Code: run the task **Dev** (the default build task, Ctrl+Shift+B). It also
 
 Demo data for visual checks: run the task **Seed demo data** (or `sqlite3 data/juryvote.db < dev/seed-demo.sql`)
 after the server has created the database. It adds ended contests with short, long and very long contest names, team
-names and subtitles (plus a tie and a team without votes), an open contest, a two-stage jury contest, "Startup Night
-Graz" (closed public voting stage, then a running jury final ranked 30 % public + 70 % jury) and "Open Air Pitch"
+names and subtitles (plus a tie and a team without votes), an open contest, a two-stage jury contest, "Startup-Nacht
+Graz" (closed public voting stage, then a running jury final ranked 30 % public + 70 % jury) and "Open-Air-Pitch"
 (a running public stage, ready for `/issue`). Re-running replaces them; other contests stay untouched. The public
 voting part is generated with fixed random votes, so its rankings are reproducible.
 

@@ -34,7 +34,7 @@ async function poll() {
     </header>
 
     <div class="content">
-      <p class="muted">Show this code to the organizer to join the jury.</p>
+      <p class="muted">Zeig diesen Code der Wettbewerbsleitung, um der Jury beizutreten.</p>
       <!-- Keeps the screen on while shown. -->
       <QrCode class="qr" :value="pairUrl(code)" />
       <p class="code">{{ fmtCode(code) }}</p>

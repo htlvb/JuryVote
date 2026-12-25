@@ -48,8 +48,8 @@ async function duplicate(c: ContestSummary) {
 }
 
 async function remove(c: ContestSummary) {
-  const what = c.stageCount > 1 ? `${c.teamCount} teams, ${c.stageCount} stages` : `${c.teamCount} teams, ${c.jurorCount} jury members`
-  if (!confirm(`Delete “${c.name}” with ${what} and all votes? This can’t be undone.`)) return
+  const what = c.stageCount > 1 ? `${c.teamCount} Teams, ${c.stageCount} Phasen` : `${c.teamCount} Teams, ${c.jurorCount} Jurymitgliedern`
+  if (!confirm(`„${c.name}“ mit ${what} und allen Stimmen löschen? Das lässt sich nicht rückgängig machen.`)) return
   error.value = ''
   try {
     await api.del(`/api/admin/contests/${c.id}`)
@@ -63,52 +63,52 @@ onMounted(load)
 </script>
 
 <template>
-  <h1>Contests</h1>
+  <h1>Wettbewerbe</h1>
 
   <form class="card row" @submit.prevent="create">
-    <input v-model="newName" placeholder="Name of the new contest" maxlength="200" required />
-    <button class="primary" :disabled="busy || !newName.trim()">Create contest</button>
+    <input v-model="newName" placeholder="Name des neuen Wettbewerbs" maxlength="200" required />
+    <button class="primary" :disabled="busy || !newName.trim()">Wettbewerb anlegen</button>
   </form>
   <p v-if="error" class="error">{{ error }}</p>
 
-  <h2>Open</h2>
-  <p v-if="!open.length" class="muted">No open contests.</p>
+  <h2>Offen</h2>
+  <p v-if="!open.length" class="muted">Keine offenen Wettbewerbe.</p>
   <div class="list">
     <div v-for="c in open" :key="c.id" class="card item">
       <RouterLink :to="`/admin/contests/${c.id}`" class="title">{{ c.name }}</RouterLink>
       <span class="muted">
-        <EntityIcon kind="team" /> {{ c.teamCount }} teams ·
-        <template v-if="c.currentStageKind === 'public'">{{ c.jurorCount }} voters</template>
-        <template v-else><EntityIcon kind="juror" /> {{ c.jurorCount }} jurors</template> · created
+        <EntityIcon kind="team" /> {{ c.teamCount }} Teams ·
+        <template v-if="c.currentStageKind === 'public'">{{ c.jurorCount }} Abstimmende</template>
+        <template v-else><EntityIcon kind="juror" /> {{ c.jurorCount }} Jurymitglieder</template> · erstellt am
         {{ fmtDate(c.createdAt) }}
       </span>
       <span class="actions">
         <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}`">
-          {{ c.stageCount > 1 ? `Stage: ${c.currentStageName}` : 'Results' }}
+          {{ c.stageCount > 1 ? `Phase: ${c.currentStageName}` : 'Ergebnisse' }}
         </RouterLink>
         <RouterLink v-if="isIssuer && c.currentStageKind === 'public' && c.currentStageId" :to="`/issue/${c.currentStageId}`">
-          Issue codes
+          Codes ausgeben
         </RouterLink>
-        <button type="button" class="link" @click="duplicate(c)">Duplicate</button>
-        <button type="button" class="link danger" @click="remove(c)">Delete</button>
+        <button type="button" class="link" @click="duplicate(c)">Duplizieren</button>
+        <button type="button" class="link danger" @click="remove(c)">Löschen</button>
       </span>
     </div>
   </div>
 
-  <h2>Archived</h2>
-  <p v-if="!ended.length" class="muted">No ended contests.</p>
+  <h2>Archiviert</h2>
+  <p v-if="!ended.length" class="muted">Keine beendeten Wettbewerbe.</p>
   <div class="list">
     <div v-for="c in ended" :key="c.id" class="card item">
       <RouterLink :to="`/admin/contests/${c.id}`" class="title">{{ c.name }}</RouterLink>
       <span class="muted">
-        <EntityIcon kind="team" /> {{ c.teamCount }} teams · <EntityIcon kind="juror" /> {{ c.jurorCount }} jurors · ended
+        <EntityIcon kind="team" /> {{ c.teamCount }} Teams · <EntityIcon kind="juror" /> {{ c.jurorCount }} Jurymitglieder · beendet am
         {{ fmtDate(c.endedAt) }}
       </span>
       <span class="actions">
-        <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}`">Results</RouterLink>
-        <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}/presentation`">Presentation</RouterLink>
-        <button type="button" class="link" @click="duplicate(c)">Duplicate</button>
-        <button type="button" class="link danger" @click="remove(c)">Delete</button>
+        <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}`">Ergebnisse</RouterLink>
+        <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}/presentation`">Präsentation</RouterLink>
+        <button type="button" class="link" @click="duplicate(c)">Duplizieren</button>
+        <button type="button" class="link danger" @click="remove(c)">Löschen</button>
       </span>
     </div>
   </div>

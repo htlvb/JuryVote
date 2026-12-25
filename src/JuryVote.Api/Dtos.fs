@@ -404,7 +404,7 @@ let parseKind (value: string) : Result<StageKind, AppError> =
     | "jury"
     | null -> Ok Jury
     | "public" -> Ok Public
-    | other -> Error(Invalid $"Unknown stage kind '{other}'.")
+    | other -> Error(Invalid $"Unbekannte Art der Phase „{other}“.")
 
 let voteOptionInputs (xs: VoteOptionInputDto array) : VoteOptionInput list =
     xs

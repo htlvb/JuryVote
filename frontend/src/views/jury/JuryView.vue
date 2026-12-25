@@ -36,7 +36,7 @@ async function startPairing() {
 }
 
 function fail(e: unknown) {
-  error.value = e instanceof ApiError ? e.message : `Can't reach the server (${errorMessage(e)}).`
+  error.value = e instanceof ApiError ? e.message : `Der Server ist nicht erreichbar (${errorMessage(e)}).`
   mode.value = 'error'
 }
 
@@ -45,11 +45,11 @@ onMounted(load)
 
 <template>
   <main class="jury">
-    <div v-if="mode === 'loading'" class="center muted">Loading…</div>
+    <div v-if="mode === 'loading'" class="center muted">Wird geladen …</div>
 
     <div v-else-if="mode === 'error'" class="center stack">
       <p class="error">{{ error }}</p>
-      <button class="primary" @click="load">Try again</button>
+      <button class="primary" @click="load">Erneut versuchen</button>
     </div>
 
     <PairingPanel

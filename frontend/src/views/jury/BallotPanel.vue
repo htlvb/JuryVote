@@ -120,13 +120,13 @@ function go(offset: number) {
         :class="{ active: t.id === selectedTeamId, done: isComplete(t.id) }"
         @click="selectedTeamId = t.id"
       >
-        <span v-if="t.id === ballot.currentTeamId" class="live" title="Now pitching">●</span>
+        <span v-if="t.id === ballot.currentTeamId" class="live" title="Pitcht gerade">●</span>
         {{ t.title }}
-        <span v-if="isComplete(t.id)" aria-label="complete">✓</span>
+        <span v-if="isComplete(t.id)" aria-label="vollständig">✓</span>
       </button>
     </nav>
 
-    <div v-if="!team" class="muted empty">No teams yet.</div>
+    <div v-if="!team" class="muted empty">Noch keine Teams.</div>
 
     <article v-else class="team">
       <div class="team-head">
@@ -134,7 +134,7 @@ function go(offset: number) {
           <h1><EntityIcon kind="team" /> {{ team.title }}</h1>
           <p v-if="team.subtitle" class="muted subtitle">{{ team.subtitle }}</p>
         </div>
-        <span v-if="team.id === ballot.currentTeamId" class="badge live-badge">Now pitching</span>
+        <span v-if="team.id === ballot.currentTeamId" class="badge live-badge">Pitcht gerade</span>
       </div>
 
       <div v-for="c in ballot.criteria" :key="c.id" class="criterion" :class="{ failed: failed.has(key(team.id, c.id)) }">
@@ -157,19 +157,19 @@ function go(offset: number) {
             {{ s }}
           </button>
         </div>
-        <p v-if="failed.has(key(team.id, c.id))" class="error small">Not saved – please tap again.</p>
+        <p v-if="failed.has(key(team.id, c.id))" class="error small">Nicht gespeichert – bitte nochmal tippen.</p>
       </div>
 
       <p class="muted total">
-        Your score: <strong>{{ fmt(teamTotal) }}</strong> / {{ fmt(maxTotal) }} · {{ scoredCount(team.id) }} of
-        {{ ballot.criteria.length }} scored
+        Deine Punkte: <strong>{{ fmt(teamTotal) }}</strong> / {{ fmt(maxTotal) }} · {{ scoredCount(team.id) }} von
+        {{ ballot.criteria.length }} bewertet
       </p>
     </article>
 
     <footer v-if="team" class="pager">
-      <button type="button" :disabled="teamIndex <= 0" @click="go(-1)">‹ Previous</button>
+      <button type="button" :disabled="teamIndex <= 0" @click="go(-1)">‹ Zurück</button>
       <span class="muted">{{ teamIndex + 1 }} / {{ ballot.teams.length }}</span>
-      <button type="button" :disabled="teamIndex >= ballot.teams.length - 1" @click="go(1)">Next ›</button>
+      <button type="button" :disabled="teamIndex >= ballot.teams.length - 1" @click="go(1)">Weiter ›</button>
     </footer>
   </section>
 </template>

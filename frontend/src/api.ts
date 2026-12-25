@@ -40,13 +40,13 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     })
   } catch {
     // Connection refused, dropped or timed out: status 0, so it is never mistaken for a session error.
-    throw new ApiError(0, 'Network error: the server could not be reached.')
+    throw new ApiError(0, 'Netzwerkfehler: Der Server ist nicht erreichbar.')
   }
 
   if (res.status === 401 && (url.startsWith('/api/admin') || url.startsWith('/api/issue'))) return redirectToLogin()
 
   if (!res.ok) {
-    let message = res.statusText || `Request failed (${res.status})`
+    let message = res.statusText || `Anfrage fehlgeschlagen (${res.status})`
     try {
       const json = await res.json()
       if (json?.error) message = json.error

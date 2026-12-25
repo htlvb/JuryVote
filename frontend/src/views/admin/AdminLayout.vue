@@ -37,26 +37,26 @@ onMounted(async () => {
     <header class="topbar">
       <RouterLink to="/admin" class="brand">
         <img :src="logo" alt="" class="logo" />
-        <span>JuryVote <span class="muted">Admin</span></span>
+        <span>JuryVote <span class="muted">Verwaltung</span></span>
       </RouterLink>
       <nav>
-        <RouterLink to="/admin">Contests</RouterLink>
+        <RouterLink to="/admin">Wettbewerbe</RouterLink>
       </nav>
       <span v-if="name" class="user">
         <span class="muted">{{ name }}</span>
-        <a href="/auth/logout">Sign out</a>
+        <a href="/auth/logout">Abmelden</a>
       </span>
     </header>
 
     <main class="content">
       <div v-if="forbidden" class="card">
-        <h1>No access</h1>
-        <p>Your account doesn't have the <code>juryvote-admin</code> role.</p>
-        <a href="/auth/logout">Sign out</a>
+        <h1>Kein Zugriff</h1>
+        <p>Deinem Konto fehlt die Rolle <code>juryvote-admin</code>.</p>
+        <a href="/auth/logout">Abmelden</a>
       </div>
       <p v-else-if="error" class="error">{{ error }}</p>
       <RouterView v-else-if="name" />
-      <p v-else class="muted">Loading…</p>
+      <p v-else class="muted">Wird geladen …</p>
     </main>
   </div>
 </template>

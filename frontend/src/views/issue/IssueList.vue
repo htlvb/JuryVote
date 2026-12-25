@@ -25,33 +25,33 @@ onMounted(load)
   <div class="issue-list">
     <header class="topbar">
       <span class="brand"><img :src="logo" alt="" class="logo" /> JuryVote <span class="muted">Codes</span></span>
-      <a href="/auth/logout">Sign out</a>
+      <a href="/auth/logout">Abmelden</a>
     </header>
     <main class="content">
       <div v-if="forbidden" class="card">
-        <h1>No access</h1>
-        <p>Your account doesn't have the <code>juryvote-publicvotingaccesscodeissuer</code> role.</p>
+        <h1>Kein Zugriff</h1>
+        <p>Deinem Konto fehlt die Rolle <code>juryvote-publicvotingaccesscodeissuer</code>.</p>
       </div>
       <p v-else-if="error" class="error">{{ error }}</p>
       <template v-else-if="stages">
         <div class="head">
-          <h1>Issue voting codes</h1>
-          <button type="button" @click="load">Refresh</button>
+          <h1>Abstimmungscodes ausgeben</h1>
+          <button type="button" @click="load">Aktualisieren</button>
         </div>
-        <p v-if="!stages.length" class="muted">No public voting is open right now.</p>
+        <p v-if="!stages.length" class="muted">Gerade läuft kein Publikumsvoting.</p>
         <ul v-else class="stages">
           <li v-for="s in stages" :key="s.stageId" class="card">
             <div>
               <strong>{{ s.contestName }}</strong>
               <div class="muted">
-                {{ s.stageName }}<template v-if="s.closesAt"> · closes {{ fmtDate(s.closesAt) }}</template>
+                {{ s.stageName }}<template v-if="s.closesAt"> · endet {{ fmtDate(s.closesAt) }}</template>
               </div>
             </div>
-            <RouterLink class="button primary" :to="`/issue/${s.stageId}`">Issue codes</RouterLink>
+            <RouterLink class="button primary" :to="`/issue/${s.stageId}`">Codes ausgeben</RouterLink>
           </li>
         </ul>
       </template>
-      <p v-else class="muted">Loading…</p>
+      <p v-else class="muted">Wird geladen …</p>
     </main>
   </div>
 </template>

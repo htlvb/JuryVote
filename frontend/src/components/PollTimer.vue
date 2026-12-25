@@ -79,7 +79,7 @@ const seconds = computed(() => Math.max(0, Math.ceil(remaining.value / 1000)))
 </script>
 
 <template>
-  <button v-if="visible" type="button" class="poll-timer" :class="{ running }" title="Refresh now" @click="trigger">
+  <button v-if="visible" type="button" class="poll-timer" :class="{ running }" title="Jetzt aktualisieren" @click="trigger">
     <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
       <circle cx="10" cy="10" r="8" class="track" />
       <circle ref="bar" cx="10" cy="10" r="8" class="bar" :stroke-dasharray="circumference" :style="barStyle" />

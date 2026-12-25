@@ -6,7 +6,7 @@ open FsToolkit.ErrorHandling
 /// Pairing a jury device with a jury stage: the device shows a code, an admin redeems it.
 type PairingService(pairings: IPairingStore, stages: IStageStore, codes: ICodeGenerator, clock: TimeProvider) =
 
-    let unknownCode = NotFound "Unknown, expired or already used code."
+    let unknownCode = NotFound "Der Code ist unbekannt, abgelaufen oder wurde bereits verwendet."
 
     /// Codes created at or before this have expired.
     let notBefore (now: DateTimeOffset) = now - Codes.PairingCodeLifetime
@@ -56,13 +56,13 @@ type PairingService(pairings: IPairingStore, stages: IStageStore, codes: ICodeGe
         taskResult {
             let! name = Validation.jurorName name
             let! details = stages.Get stageId
-            let! details = details |> Result.requireSome (NotFound "Stage not found.")
-            do! details.Stage.IsCurrent |> Result.requireTrue (Conflict "The stage isn't open.")
-            do! (details.Stage.Kind = Jury) |> Result.requireTrue (Invalid "Jury members can only join jury stages.")
+            let! details = details |> Result.requireSome (NotFound "Phase nicht gefunden.")
+            do! details.Stage.IsCurrent |> Result.requireTrue (Conflict "Die Phase ist nicht offen.")
+            do! (details.Stage.Kind = Jury) |> Result.requireTrue (Invalid "Jurymitglieder können nur Jury-Phasen beitreten.")
 
             do!
                 (not details.Teams.IsEmpty && not details.Criteria.IsEmpty)
-                |> Result.requireTrue (Conflict "Add teams and criteria before adding jury members.")
+                |> Result.requireTrue (Conflict "Lege zuerst Teams und Kriterien an, bevor du Jurymitglieder hinzufügst.")
 
             let now = clock.GetUtcNow()
             let! jurorId = pairings.Redeem(Codes.normalize code, stageId, name, now, notBefore now)

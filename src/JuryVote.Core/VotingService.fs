@@ -18,12 +18,12 @@ type VotingService(jurors: IJurorStore, stages: IStageStore, votes: IVoteStore, 
     let load jurorId =
         taskResult {
             let! juror = jurors.Get jurorId
-            let! juror = juror |> Result.requireSome (NotFound "Jury member not found.")
+            let! juror = juror |> Result.requireSome (NotFound "Jurymitglied nicht gefunden.")
             let! details = stages.Get juror.StageId
-            let! details = details |> Result.requireSome (NotFound "Stage not found.")
+            let! details = details |> Result.requireSome (NotFound "Phase nicht gefunden.")
             // The closing time counts even if the periodic closing hasn't run yet.
             let due = details.Stage.ClosesAt |> Option.exists (fun at -> at <= clock.GetUtcNow())
-            do! (details.Stage.IsCurrent && not due) |> Result.requireTrue (Conflict "The stage has closed.")
+            do! (details.Stage.IsCurrent && not due) |> Result.requireTrue (Conflict "Die Phase ist abgeschlossen.")
             return juror, details
         }
 
@@ -49,17 +49,17 @@ type VotingService(jurors: IJurorStore, stages: IStageStore, votes: IVoteStore, 
             do!
                 details.Teams
                 |> List.exists (fun t -> t.Id = teamId)
-                |> Result.requireTrue (Invalid "Unknown team.")
+                |> Result.requireTrue (Invalid "Unbekanntes Team.")
 
             let! criterion =
                 details.Criteria
                 |> List.tryFind (fun c -> c.Id = criterionId)
-                |> Result.requireSome (Invalid "Unknown criterion.")
+                |> Result.requireSome (Invalid "Unbekanntes Kriterium.")
 
             do!
                 (score >= criterion.MinScore && score <= criterion.MaxScore)
                 |> Result.requireTrue (
-                    Invalid $"Score must be between {criterion.MinScore} and {criterion.MaxScore}."
+                    Invalid $"Die Bewertung muss zwischen {criterion.MinScore} und {criterion.MaxScore} liegen."
                 )
 
             let! saved =
@@ -72,5 +72,5 @@ type VotingService(jurors: IJurorStore, stages: IStageStore, votes: IVoteStore, 
                 )
 
             // The stage closed between the check above and the save.
-            do! saved |> Result.requireTrue (Conflict "The stage has closed.")
+            do! saved |> Result.requireTrue (Conflict "Die Phase ist abgeschlossen.")
         }

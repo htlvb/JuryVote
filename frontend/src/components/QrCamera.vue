@@ -11,29 +11,20 @@ const props = withDefaults(
   defineProps<{
     /** Start the camera when mounted. */
     autostart?: boolean
-    lang?: 'en' | 'de'
     /** Appended to "camera not available", e.g. what to do instead. */
     hint?: string
   }>(),
-  { autostart: true, lang: 'en', hint: '' },
+  { autostart: true, hint: '' },
 )
 const emit = defineEmits<{ scan: [text: string] }>()
 
-const texts = {
-  en: {
-    starting: 'Starting camera…',
-    unavailable: (reason: string) => `Camera not available (${reason}).`,
-    needsHttps: 'The camera needs HTTPS.',
-    retry: 'Try camera again',
-  },
-  de: {
-    starting: 'Kamera wird gestartet …',
-    unavailable: (reason: string) => `Die Kamera ist nicht verfügbar (${reason}).`,
-    needsHttps: 'Die Kamera ist hier nicht verfügbar.',
-    retry: 'Kamera erneut versuchen',
-  },
+const t = {
+  starting: 'Kamera wird gestartet …',
+  unavailable: (reason: string) => `Die Kamera ist nicht verfügbar (${reason}).`,
+  // Browsers only allow the camera over HTTPS (or on localhost).
+  needsHttps: 'Die Kamera ist hier nicht verfügbar.',
+  retry: 'Kamera erneut versuchen',
 }
-const t = texts[props.lang]
 
 const video = ref<HTMLVideoElement>()
 /** off: not scanning · failed: starting the camera didn't work */

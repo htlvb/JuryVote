@@ -43,24 +43,24 @@ onMounted(async () => {
 </script>
 
 <template>
-  <h1>Add jury member</h1>
+  <h1>Jurymitglied hinzufügen</h1>
 
   <p v-if="error" class="error">{{ error }}</p>
   <!-- Without an open jury stage there is nothing to add a juror to: show the hint only, no camera. -->
   <p v-if="loaded && !targets.length" class="muted">
-    No contest has an open jury stage. <RouterLink to="/admin">Create a contest first.</RouterLink>
+    Kein Wettbewerb hat eine offene Jury-Phase. <RouterLink to="/admin">Lege zuerst einen Wettbewerb an.</RouterLink>
   </p>
 
   <section v-if="stageId" class="card">
     <label class="stage">
-      Stage
+      Phase
       <select v-model="stageId" required @change="remember">
         <option v-for="t in targets" :key="t.stageId" :value="t.stageId">{{ targetLabel(t) }}</option>
       </select>
     </label>
     <JurorScanner :stage-id="stageId" :initial-code="initialCode" @paired="remember" @code-handled="clearCode">
       <template #done-actions>
-        <RouterLink v-if="selected" :to="`/admin/stages/${selected.stageId}`">Back to stage</RouterLink>
+        <RouterLink v-if="selected" :to="`/admin/stages/${selected.stageId}`">Zurück zur Phase</RouterLink>
       </template>
     </JurorScanner>
   </section>

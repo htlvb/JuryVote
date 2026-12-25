@@ -6,11 +6,11 @@ open FsToolkit.ErrorHandling
 /// Admin use cases around contests and their teams.
 type ContestService(contests: IContestStore, stages: IStageStore, clock: TimeProvider) =
 
-    let contestNotFound = NotFound "Contest not found."
+    let contestNotFound = NotFound "Wettbewerb nicht gefunden."
 
     /// The stage a new contest gets when none is given.
     let defaultStage: StageInput =
-        { Name = "Jury vote"
+        { Name = "Jurybewertung"
           Kind = Jury
           ClosesAt = None
           Advancement = AllTeams
@@ -28,7 +28,7 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
     let getOpen contestId =
         taskResult {
             let! details = getDetails contestId
-            do! details.Contest.IsOpen |> Result.requireTrue (Conflict "The contest has ended.")
+            do! details.Contest.IsOpen |> Result.requireTrue (Conflict "Der Wettbewerb ist beendet.")
             return details
         }
 
@@ -50,7 +50,7 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
                 do!
                     s.Weights
                     |> List.forall (fun (position, _) -> position >= 1 && position <= i + 1)
-                    |> Result.requireTrue (Invalid "A stage can only count itself and earlier stages.")
+                    |> Result.requireTrue (Invalid "Eine Phase kann nur sich selbst und frühere Phasen einrechnen.")
 
             let newTeams = teams |> List.map (fun t -> { t with Id = None })
             let! id = contests.Create(name, newTeams, stages, clock.GetUtcNow())
@@ -62,7 +62,7 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
     member _.Duplicate(sourceId: int64) =
         taskResult {
             let! source = getDetails sourceId
-            let name = source.Contest.Name + " (copy)"
+            let name = source.Contest.Name + " (Kopie)"
             let name = if name.Length > 200 then name.Substring(0, 200) else name
 
             let copies = ResizeArray<StageInput>()
@@ -124,10 +124,10 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
 
             do!
                 not details.AreTeamsLocked
-                |> Result.requireTrue (Conflict "Teams are fixed once jury members have been added.")
+                |> Result.requireTrue (Conflict "Die Teams stehen fest, sobald jemand bewertet oder abstimmt.")
 
             let! teams = teams |> List.traverseResultM Validation.team
-            do! Validation.knownIds "team" (details.Teams |> List.map _.Id) (teams |> List.choose _.Id)
+            do! Validation.knownIds "Team" (details.Teams |> List.map _.Id) (teams |> List.choose _.Id)
             do! contests.SaveTeams(contestId, teams)
         }
 
@@ -155,10 +155,10 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
             let! overview =
                 details.Stages
                 |> List.tryFind (fun o -> o.Stage.Id = stageId)
-                |> Result.requireSome (NotFound "Stage not found.")
+                |> Result.requireSome (NotFound "Phase nicht gefunden.")
 
-            do! (overview.Stage.Status = Planned) |> Result.requireTrue (Conflict "Only stages that haven't opened can be deleted.")
-            do! (details.Stages.Length > 1) |> Result.requireTrue (Conflict "A contest needs at least one stage.")
+            do! (overview.Stage.Status = Planned) |> Result.requireTrue (Conflict "Nur Phasen, die noch nicht begonnen haben, können gelöscht werden.")
+            do! (details.Stages.Length > 1) |> Result.requireTrue (Conflict "Ein Wettbewerb braucht mindestens eine Phase.")
             do! stages.Delete stageId
         }
 
@@ -170,18 +170,18 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
             let! overview =
                 details.Stages
                 |> List.tryFind (fun o -> o.Stage.Id = stageId)
-                |> Result.requireSome (NotFound "Stage not found.")
+                |> Result.requireSome (NotFound "Phase nicht gefunden.")
 
             let target = overview.Stage.Position + offset
 
             let! other =
                 details.Stages
                 |> List.tryFind (fun o -> o.Stage.Position = target)
-                |> Result.requireSome (Invalid "The stage can't move further.")
+                |> Result.requireSome (Invalid "Die Phase kann nicht weiter verschoben werden.")
 
             do!
                 (overview.Stage.Status = Planned && other.Stage.Status = Planned)
-                |> Result.requireTrue (Conflict "Only stages that haven't opened can be reordered.")
+                |> Result.requireTrue (Conflict "Nur Phasen, die noch nicht begonnen haben, können verschoben werden.")
 
             do! stages.Move(stageId, target)
         }

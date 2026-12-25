@@ -44,14 +44,11 @@ const caption = computed(() => {
 function scoreText(t: { total: number; percent: number }) {
   const p = presentation.value
   if (!p) return ''
-  return p.isCombined ? `${fmtPercent(t.percent)} overall` : `${fmt(t.total)} points`
+  return p.isCombined ? `${fmtPercent(t.percent)} gesamt` : `${fmt(t.total)} Punkte`
 }
 
-function ordinal(n: number) {
-  const s = ['th', 'st', 'nd', 'rd']
-  const v = n % 100
-  return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`
-}
+/** "1. Platz" */
+const place = (n: number) => `${n}. Platz`
 
 const next = () => (index.value = Math.min(index.value + 1, lastIndex.value))
 const previous = () => (index.value = Math.max(index.value - 1, -1))
@@ -66,8 +63,9 @@ function onKey(e: KeyboardEvent) {
   if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) next()
   else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) previous()
   else if (e.key === 'Home') index.value = -1
-  else if (e.key === 's' || e.key === 'S') showScore.value = !showScore.value
-  else if (e.key === 'f' || e.key === 'F') toggleFullscreen()
+  // P = Punkte, V = Vollbild (S and F still work, from the English labels).
+  else if ('pPsS'.includes(e.key) && e.key.length === 1) showScore.value = !showScore.value
+  else if ('vVfF'.includes(e.key) && e.key.length === 1) toggleFullscreen()
   else if (e.key === 'a' || e.key === 'A') setMode(mode.value === 'all' ? 'single' : 'all')
   else return
   e.preventDefault()
@@ -88,7 +86,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   <div class="presentation" @click.self="next">
     <div v-if="error" class="slide">
       <p class="error">{{ error }}</p>
-      <RouterLink :to="`/admin/stages/${id}`">Back to stage</RouterLink>
+      <RouterLink :to="`/admin/stages/${id}`">Zurück zur Phase</RouterLink>
     </div>
 
     <template v-else-if="presentation">
@@ -102,15 +100,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <div v-if="!onContent" key="title" class="slide" @click="next">
           <img :src="logo" alt="" class="title-logo" />
           <p class="eyebrow">
-            <template v-if="presentation.isLast">{{ presentation.stageCount > 1 ? `Results · ${presentation.stageName}` : 'Results' }}</template>
-            <template v-else>{{ presentation.stageName }} · who advances</template>
+            <template v-if="presentation.isLast">{{ presentation.stageCount > 1 ? `Ergebnis · ${presentation.stageName}` : 'Ergebnis' }}</template>
+            <template v-else>{{ presentation.stageName }} · Wer kommt weiter?</template>
           </p>
           <h1 class="contest">{{ presentation.contestName }}</h1>
-          <p class="hint">Click or press → to start</p>
+          <p class="hint">Klicken oder → drücken, um zu starten</p>
         </div>
 
         <div v-else-if="mode === 'all'" key="all" class="slide all" @click.self="next">
-          <p class="rank">{{ presentation.isLast ? 'Final ranking' : `${all.length} teams advance` }}</p>
+          <p class="rank">{{ presentation.isLast ? 'Endergebnis' : `${all.length} Teams kommen weiter` }}</p>
           <ol class="all-list" :class="{ ranked: presentation.isLast }">
             <li v-for="t in all" :key="t.title + t.rank" :class="{ winner: presentation.isLast && t.rank === 1 }">
               <span v-if="presentation.isLast" class="all-rank">{{ t.rank }}</span>
@@ -123,17 +121,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
         <div v-else-if="slide" :key="index" class="slide" :class="{ winner: presentation.isLast && slide.rank === 1 }" @click="next">
           <p class="rank">
-            <template v-if="presentation.isLast">{{ ordinal(slide.rank) }} place</template>
-            <template v-else>Advances<template v-if="showScore"> · {{ ordinal(slide.rank) }} place</template></template>
+            <template v-if="presentation.isLast">{{ place(slide.rank) }}</template>
+            <template v-else>Weiter<template v-if="showScore"> · {{ place(slide.rank) }}</template></template>
           </p>
           <h1 class="title">{{ slide.title }}</h1>
           <p v-if="slide.subtitle" class="subtitle">{{ slide.subtitle }}</p>
           <p v-if="showScore" class="score">
-            <template v-if="presentation.isCombined">{{ fmtPercent(slide.percent) }} <span>overall</span></template>
+            <template v-if="presentation.isCombined">{{ fmtPercent(slide.percent) }} <span>gesamt</span></template>
             <template v-else>
-              <template v-if="presentation.kind === 'public'">{{ fmt(slide.total) }} <span>points</span></template>
+              <template v-if="presentation.kind === 'public'">{{ fmt(slide.total) }} <span>Punkte</span></template>
               <template v-else>
-                {{ fmt(slide.total) }} <span>/ {{ fmt(presentation.maxTotal) }} points · {{ fmtPercent(slide.percent) }}</span>
+                {{ fmt(slide.total) }} <span>/ {{ fmt(presentation.maxTotal) }} Punkte · {{ fmtPercent(slide.percent) }}</span>
               </template>
             </template>
           </p>
@@ -141,20 +139,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </Transition>
 
       <div class="toolbar" @click.stop>
-        <RouterLink :to="`/admin/stages/${id}`">Exit</RouterLink>
+        <RouterLink :to="`/admin/stages/${id}`">Beenden</RouterLink>
         <button type="button" :disabled="index < 0" @click="previous">‹</button>
-        <span>{{ index < 0 ? 'Title' : mode === 'all' ? 'All' : `${index + 1} / ${shown.length}` }}</span>
+        <span>{{ index < 0 ? 'Titel' : mode === 'all' ? 'Alle' : `${index + 1} / ${shown.length}` }}</span>
         <button type="button" :disabled="index >= lastIndex" @click="next">›</button>
-        <span class="modes" role="group" aria-label="Show">
+        <span class="modes" role="group" aria-label="Anzeige">
           <button type="button" :aria-pressed="mode === 'single'" :class="{ active: mode === 'single' }" @click="setMode('single')">
-            One by one
+            Einzeln
           </button>
           <button type="button" :aria-pressed="mode === 'all'" :class="{ active: mode === 'all' }" @click="setMode('all')">
-            All (A)
+            Alle (A)
           </button>
         </span>
-        <label><input v-model="showScore" type="checkbox" /> Show score (S)</label>
-        <button type="button" @click="toggleFullscreen">Fullscreen (F)</button>
+        <label><input v-model="showScore" type="checkbox" /> Punkte zeigen (P)</label>
+        <button type="button" @click="toggleFullscreen">Vollbild (V)</button>
       </div>
     </template>
   </div>
@@ -287,8 +285,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .toolbar a,
 .toolbar label {
   color: inherit;
+  white-space: nowrap;
 }
 .toolbar button {
+  white-space: nowrap;
   background: transparent;
   color: inherit;
   border: 1px solid rgba(255, 255, 255, 0.3);

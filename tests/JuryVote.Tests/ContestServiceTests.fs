@@ -31,7 +31,7 @@ let tests =
           testEnv "a contest without stages gets one jury stage" (fun env ->
               task {
                   let! s = createWith env [] []
-                  Expect.equal (s.Stage.Name, s.Stage.Kind, s.StageCount) ("Jury vote", Jury, 1) "default stage"
+                  Expect.equal (s.Stage.Name, s.Stage.Kind, s.StageCount) ("Jurybewertung", Jury, 1) "default stage"
               })
 
           testEnv "rejects invalid input" (fun env ->
@@ -122,7 +122,7 @@ let tests =
                   let! _ = addJuror env s.Stage.Id "Ann"
                   let! copyId = env.Contests.Duplicate s.Contest.Id
                   let! copy = getContest env (expectOk copyId)
-                  Expect.equal copy.Contest.Name "Pitch Night (copy)" "name"
+                  Expect.equal copy.Contest.Name "Pitch Night (Kopie)" "name"
                   Expect.isTrue copy.Contest.IsOpen "open"
                   Expect.isEmpty copy.Teams "no teams"
 

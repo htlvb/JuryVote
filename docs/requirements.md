@@ -100,7 +100,7 @@ Jury stages (public stages: see Public voting):
   If the code is unknown or already used (e.g. two visitors scanned the same tile), or the phone has no voter yet, the
   page offers "Neuen QR-Code scannen": the same camera scanner as for jurors (shared component `QrCamera`) reads the
   tile's next code and redeems it. Without a camera (it needs HTTPS) it tells the visitor to use the phone's camera app.
-- **Voting screen (German):** stage name, the closing time ("Abstimmung endet um 17:00 · noch 12 Min.") if set,
+- **Voting screen:** stage name, the closing time ("Abstimmung endet um 17:00 · noch 12 Min.") if set,
   remaining votes per option, one card per team with one button per option (tap the selected option again to remove
   it; options with nothing left are disabled for other teams). The "now pitching" team is highlighted and scrolled to.
   Every tap is saved immediately; only failed saves are shown. All saves of a phone are sent one after another, so
@@ -164,5 +164,10 @@ the issuing screen, 2 s).
   primary key; an option on at most its count of teams; the stage open and before its closing time), so parallel
   requests can't exceed them. Closing takes the write lock first and counts who advances under it: every vote is
   either counted or refused. Tested with parallel requests on a database file (`RaceTests.fs`).
-- Frontend: Vue 3 + TypeScript + Vite, no component library. English, except the visitor screens (German). In production the API serves it.
+- Frontend: Vue 3 + TypeScript + Vite, no component library. In production the API serves it.
+- **Language:** every text on the website is German (Austrian formats: `de-AT` dates and decimal commas), addressing
+  people with "du": all screens, the error messages from the API, default names ("Jurybewertung", "(Kopie)") and the
+  Keycloak sign-in page of the dev realm. Terms: Wettbewerb, Phase, Jurybewertung / Publikumsvoting, Jurymitglied,
+  Abstimmende, Stimmoption, Kriterium. The CSV export uses semicolons and decimal commas (German Excel). Code,
+  comments and these docs stay English.
 - Tests: Expecto (scoring, plus services against in-memory SQLite).

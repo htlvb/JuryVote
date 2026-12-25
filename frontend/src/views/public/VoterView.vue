@@ -252,7 +252,7 @@ onBeforeUnmount(() => clearInterval(clock))
 </script>
 
 <template>
-  <main class="voter" lang="de">
+  <main class="voter">
     <header class="bar">
       <img :src="logo" alt="" class="logo" />
       <div class="what">
@@ -278,7 +278,7 @@ onBeforeUnmount(() => clearInterval(clock))
       <!-- E.g. two visitors scanned the same tile: the slower one scans the tile's new code. -->
       <template v-else-if="mode === 'noSession' || message === usedCode || message === notOurQr">
         <div v-if="scanning" class="scan">
-          <QrCamera lang="de" hint="Scanne den QR-Code mit der Kamera-App deines Handys." @scan="onScan" />
+          <QrCamera hint="Scanne den QR-Code mit der Kamera-App deines Handys." @scan="onScan" />
           <button type="button" @click="scanning = false">Abbrechen</button>
         </div>
         <button v-else type="button" class="primary" @click="scanning = true">Neuen QR-Code scannen</button>

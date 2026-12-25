@@ -57,7 +57,7 @@ async function useCode(raw: string) {
     document.getElementById('juror-name')?.focus()
   } catch (e) {
     error.value =
-      e instanceof ApiError && e.status === 404 ? `Code ${fmtCode(candidate)} is unknown or already used.` : errorMessage(e)
+      e instanceof ApiError && e.status === 404 ? `Der Code ${fmtCode(candidate)} ist unbekannt oder wurde bereits verwendet.` : errorMessage(e)
     await startScan()
   } finally {
     busy.value = false
@@ -69,7 +69,7 @@ async function redeem() {
   error.value = ''
   try {
     await api.post(`/api/admin/pairings/${encodeURIComponent(code.value)}`, { stageId: props.stageId, name: name.value })
-    success.value = `${name.value.trim()} can now vote.`
+    success.value = `${name.value.trim()} kann jetzt bewerten.`
     step.value = 'done'
     emit('paired', name.value.trim())
   } catch (e) {
@@ -102,22 +102,22 @@ onMounted(async () => {
     <p v-if="error" class="error">{{ error }}</p>
 
     <div v-show="step === 'scan'">
-      <p class="muted">Scan the QR code shown on the juror’s device.</p>
+      <p class="muted">Scanne den QR-Code auf dem Gerät des Jurymitglieds.</p>
       <QrCamera
         ref="camera"
         :autostart="false"
-        hint="Type the code instead."
+        hint="Gib stattdessen den Code ein."
         @scan="(text) => useCode(extractCode(text))"
       />
       <form class="row" @submit.prevent="useCode(manualCode)">
         <input
           v-model="manualCode"
-          placeholder="or type the code, e.g. ABCD-2345"
+          placeholder="oder Code eingeben, z. B. ABCD-2345"
           autocomplete="off"
           autocapitalize="characters"
-          aria-label="Pairing code"
+          aria-label="Code"
         />
-        <button :disabled="!manualCode.trim() || busy">Continue</button>
+        <button :disabled="!manualCode.trim() || busy">Weiter</button>
       </form>
     </div>
 
@@ -126,19 +126,19 @@ onMounted(async () => {
         Code <strong class="code">{{ fmtCode(code) }}</strong>
       </p>
       <label>
-        <span><EntityIcon kind="juror" /> Name of the jury member</span>
+        <span><EntityIcon kind="juror" /> Name des Jurymitglieds</span>
         <input id="juror-name" v-model="name" maxlength="100" required autocomplete="off" />
       </label>
       <div class="row">
-        <button type="button" @click="next">Cancel</button>
-        <button class="primary" :disabled="busy || !name.trim()">Unlock device</button>
+        <button type="button" @click="next">Abbrechen</button>
+        <button class="primary" :disabled="busy || !name.trim()">Gerät freischalten</button>
       </div>
     </form>
 
     <div v-if="step === 'done'">
       <p class="notice">{{ success }}</p>
       <div class="row">
-        <button class="primary" type="button" @click="next">Scan next juror</button>
+        <button class="primary" type="button" @click="next">Nächstes Jurymitglied scannen</button>
         <slot name="done-actions" />
       </div>
     </div>

@@ -1,7 +1,11 @@
 {
   "realm": "juryvote",
+  "displayName": "JuryVote",
   "enabled": true,
   "sslRequired": "none",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["de"],
+  "defaultLocale": "de",
   "roles": {
     "realm": [
       { "name": "juryvote-admin", "description": "May manage JuryVote contests" },

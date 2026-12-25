@@ -32,20 +32,20 @@ type StageService
     let getDetails stageId =
         taskResult {
             let! details = stages.Get stageId
-            return! details |> Result.requireSome (NotFound "Stage not found.")
+            return! details |> Result.requireSome (NotFound "Phase nicht gefunden.")
         }
 
     let getOpen stageId =
         taskResult {
             let! details = getDetails stageId
-            do! details.Stage.IsCurrent |> Result.requireTrue (Conflict "The stage isn't open.")
+            do! details.Stage.IsCurrent |> Result.requireTrue (Conflict "Die Phase ist nicht offen.")
             return details
         }
 
     let getJurorOf (details: StageDetails) jurorId =
         details.Jurors
         |> List.tryFind (fun j -> j.Id = jurorId)
-        |> Result.requireSome (NotFound "Jury member not found.")
+        |> Result.requireSome (NotFound "Jurymitglied nicht gefunden.")
 
     /// Votes (jury) and the stage's own scores; public stages also return how many voters voted.
     let calculateWith (details: StageDetails) =
@@ -133,10 +133,10 @@ type StageService
 
             do!
                 (details.Stage.Status <> Closed)
-                |> Result.requireTrue (Conflict "The stage is closed.")
+                |> Result.requireTrue (Conflict "Die Phase ist abgeschlossen.")
 
             let! criteria = criteria |> List.traverseResultM Validation.criterion
-            do! Validation.knownIds "criterion" (details.Criteria |> List.map _.Id) (criteria |> List.choose _.Id)
+            do! Validation.knownIds "Kriterium" (details.Criteria |> List.map _.Id) (criteria |> List.choose _.Id)
 
             if details.IsStructureLocked then
                 let existing = details.Criteria |> List.map (fun c -> c.Id, c) |> Map.ofList
@@ -163,11 +163,11 @@ type StageService
     member _.SaveOptions(stageId: int64, options: VoteOptionInput list) =
         taskResult {
             let! details = getDetails stageId
-            do! (details.Stage.Status <> Closed) |> Result.requireTrue (Conflict "The stage is closed.")
-            do! (details.Stage.Kind = Public) |> Result.requireTrue (Invalid "Only public stages have vote options.")
+            do! (details.Stage.Status <> Closed) |> Result.requireTrue (Conflict "Die Phase ist abgeschlossen.")
+            do! (details.Stage.Kind = Public) |> Result.requireTrue (Invalid "Nur Publikumsphasen haben Stimmoptionen.")
             let! options = Validation.voteOptions options
-            do! (not options.IsEmpty) |> Result.requireTrue (Invalid "A public stage needs at least one vote option.")
-            do! Validation.knownIds "vote option" (details.Options |> List.map _.Id) (options |> List.choose _.Id)
+            do! (not options.IsEmpty) |> Result.requireTrue (Invalid "Eine Publikumsphase braucht mindestens eine Stimmoption.")
+            do! Validation.knownIds "Stimmoption" (details.Options |> List.map _.Id) (options |> List.choose _.Id)
 
             if details.IsStructureLocked then
                 let existing = details.Options |> List.map (fun o -> o.Id, o) |> Map.ofList
@@ -183,7 +183,7 @@ type StageService
                 do!
                     unchanged
                     |> Result.requireTrue (
-                        Conflict "Once voters have joined, options can't be added or removed and their points and counts can't change."
+                        Conflict "Sobald abgestimmt wird, können Stimmoptionen weder hinzugefügt noch entfernt werden, und ihre Punkte und Anzahlen bleiben fest."
                     )
 
             do! stages.SaveOptions(stageId, options)
@@ -198,7 +198,7 @@ type StageService
                 do!
                     details.Teams
                     |> List.exists (fun t -> t.Id = id)
-                    |> Result.requireTrue (Invalid "Unknown team.")
+                    |> Result.requireTrue (Invalid "Unbekanntes Team.")
             | None -> ()
 
             do! stages.SetCurrentTeam(stageId, teamId)
@@ -231,22 +231,22 @@ type StageService
     member _.SaveSettings(stageId: int64, settings: StageSettings) =
         taskResult {
             let! details = getDetails stageId
-            do! details.Contest.IsOpen |> Result.requireTrue (Conflict "The contest has ended.")
-            do! (details.Stage.Status <> Closed) |> Result.requireTrue (Conflict "The stage is closed.")
+            do! details.Contest.IsOpen |> Result.requireTrue (Conflict "Der Wettbewerb ist beendet.")
+            do! (details.Stage.Status <> Closed) |> Result.requireTrue (Conflict "Die Phase ist abgeschlossen.")
             let! name = Validation.stageName settings.Name
             let! advancement = Validation.advancement settings.Advancement
 
             do!
                 (settings.Kind = details.Stage.Kind || not details.IsStructureLocked)
-                |> Result.requireTrue (Conflict "The kind of stage can't change once it has participants.")
+                |> Result.requireTrue (Conflict "Die Art der Phase kann sich nicht mehr ändern, sobald jemand bewertet oder abstimmt.")
 
             match details.Stage.Status, settings.ClosesAt with
             | Running, closesAt ->
                 do!
                     (closesAt = details.Stage.ClosesAt)
-                    |> Result.requireTrue (Conflict "The closing time can't change once jury members have joined.")
+                    |> Result.requireTrue (Conflict "Das Ende kann sich nicht mehr ändern, sobald jemand bewertet oder abstimmt.")
             | _, Some at ->
-                do! (at > clock.GetUtcNow()) |> Result.requireTrue (Invalid "The closing time must be in the future.")
+                do! (at > clock.GetUtcNow()) |> Result.requireTrue (Invalid "Das Ende muss in der Zukunft liegen.")
             | _, None -> ()
 
             let allowed = details.Stage.Id :: (details.EarlierStages |> List.map _.Id) |> set
@@ -255,9 +255,9 @@ type StageService
             do!
                 settings.Weights
                 |> List.forall (fun w -> allowed.Contains w.SourceStageId)
-                |> Result.requireTrue (Invalid "A stage can only count itself and earlier stages.")
+                |> Result.requireTrue (Invalid "Eine Phase kann nur sich selbst und frühere Phasen einrechnen.")
 
-            do! Validation.knownIds "stage" (List.ofSeq allowed) (settings.Weights |> List.map _.SourceStageId)
+            do! Validation.knownIds "Phase" (List.ofSeq allowed) (settings.Weights |> List.map _.SourceStageId)
 
             // Only the stage itself at 100 % is the default: stored as no weights.
             let weights =
@@ -286,14 +286,14 @@ type StageService
     member _.SaveTeams(stageId: int64, teamIds: int64 list) =
         taskResult {
             let! details = getOpen stageId
-            do! (details.Stage.Position > 1) |> Result.requireTrue (Conflict "The first stage has all teams of the contest.")
+            do! (details.Stage.Position > 1) |> Result.requireTrue (Conflict "Die erste Phase hat alle Teams des Wettbewerbs.")
 
             do!
                 not details.IsStructureLocked
-                |> Result.requireTrue (Conflict "Teams are fixed once jury members have been added.")
+                |> Result.requireTrue (Conflict "Die Teams stehen fest, sobald jemand bewertet oder abstimmt.")
 
-            do! (not teamIds.IsEmpty) |> Result.requireTrue (Invalid "A stage needs at least one team.")
-            do! Validation.knownIds "team" (details.PreviousTeams |> List.map _.Id) teamIds
+            do! (not teamIds.IsEmpty) |> Result.requireTrue (Invalid "Eine Phase braucht mindestens ein Team.")
+            do! Validation.knownIds "Team" (details.PreviousTeams |> List.map _.Id) teamIds
             do! stages.SaveTeams(stageId, teamIds)
         }
 
@@ -326,7 +326,7 @@ type StageService
 
             do!
                 (details.Stage.Status = Closed)
-                |> Result.requireTrue (Conflict "The presentation is only available once the stage has closed.")
+                |> Result.requireTrue (Conflict "Die Präsentation gibt es erst, wenn die Phase abgeschlossen ist.")
 
             let! results = evaluate details
 
