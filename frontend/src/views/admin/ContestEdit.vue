@@ -67,9 +67,10 @@ async function run(action: () => Promise<unknown>, success: string) {
 const base = computed(() => `/api/admin/contests/${props.id}`)
 
 const newStageName = ref('')
+const newStageKind = ref<'jury' | 'public'>('jury')
 const addStage = () =>
   run(async () => {
-    await api.post(`${base.value}/stages`, { name: newStageName.value })
+    await api.post(`${base.value}/stages`, { name: newStageName.value, kind: newStageKind.value })
     newStageName.value = ''
   }, 'Stage added. Set its criteria and rule on the stage page.')
 const moveStage = (s: StageOverview, offset: number) =>
@@ -170,7 +171,9 @@ watch(() => props.id, load, { immediate: true })
           <span class="muted small">
             {{ s.kind === 'jury' ? 'Jury vote' : 'Public voting' }}
             <template v-if="s.status !== 'planned'">
-              · <EntityIcon kind="team" /> {{ s.teamCount }} · <EntityIcon kind="juror" /> {{ s.jurorCount }}
+              · <EntityIcon kind="team" /> {{ s.teamCount }} ·
+              <template v-if="s.kind === 'public'">{{ s.jurorCount }} voters</template>
+              <template v-else><EntityIcon kind="juror" /> {{ s.jurorCount }}</template>
             </template>
             <template v-if="s.position < contest.stages.length"> · {{ ruleLabel(s) }}</template>
             <template v-if="s.closesAt && s.status !== 'closed'"> · closes {{ fmtDate(s.closesAt) }}</template>
@@ -184,6 +187,10 @@ watch(() => props.id, load, { immediate: true })
       </ol>
       <form v-if="editable" class="row add-stage" @submit.prevent="addStage">
         <input v-model="newStageName" placeholder="Name of a new stage (e.g. Final)" maxlength="100" required />
+        <select v-model="newStageKind" aria-label="Kind" class="kind">
+          <option value="jury">Jury vote</option>
+          <option value="public">Public voting</option>
+        </select>
         <button :disabled="!newStageName.trim()">+ Add stage</button>
       </form>
       <p class="muted small">
@@ -272,6 +279,10 @@ watch(() => props.id, load, { immediate: true })
 }
 .add-stage {
   margin-top: 0.75rem;
+}
+.add-stage .kind {
+  width: auto;
+  flex: none;
 }
 .stage.planned .stage-name {
   font-weight: 400;

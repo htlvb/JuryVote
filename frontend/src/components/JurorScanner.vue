@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import QrScanner from 'qr-scanner'
+import { nextTick, onMounted, ref } from 'vue'
 import { api, ApiError, errorMessage } from '../api'
 import { fmtCode } from '../format'
 import EntityIcon from './EntityIcon.vue'
+import QrCamera from './QrCamera.vue'
 
 /**
  * Scans (or takes a typed) pairing code from a juror's device, asks for the juror's name and unlocks the device
@@ -21,20 +21,14 @@ const emit = defineEmits<{
   codeHandled: []
 }>()
 
-const video = ref<HTMLVideoElement>()
+const camera = ref<InstanceType<typeof QrCamera>>()
 const code = ref('')
 const manualCode = ref('')
 const name = ref('')
-/** off: not scanning (e.g. a code is being checked) · failed: starting the camera didn't work */
-const camera = ref<'off' | 'starting' | 'on' | 'failed'>('off')
-const cameraError = ref('')
 const step = ref<'scan' | 'form' | 'done'>('scan')
 const error = ref('')
 const success = ref('')
 const busy = ref(false)
-let scanner: QrScanner | null = null
-
-const isSecureContext = window.isSecureContext
 
 /** The QR code holds a URL like https://host/admin/pair?code=ABCD2345; a bare code works too. */
 function extractCode(text: string) {
@@ -46,30 +40,8 @@ function extractCode(text: string) {
 }
 const normalize = (text: string) => text.toUpperCase().replace(/[\s-]/g, '')
 
-async function startScan() {
-  if (!video.value) return
-  camera.value = 'starting'
-  cameraError.value = ''
-  scanner ??= new QrScanner(video.value, (result) => void useCode(extractCode(result.data)), {
-    returnDetailedScanResult: true,
-    highlightScanRegion: true,
-    preferredCamera: 'environment',
-  })
-  try {
-    await scanner.start()
-    camera.value = 'on'
-  } catch (e) {
-    camera.value = 'failed'
-    cameraError.value = window.isSecureContext
-      ? `Camera not available (${errorMessage(e)}). Type the code instead.`
-      : 'The camera needs HTTPS. Type the code instead.'
-  }
-}
-
-function stopScan() {
-  scanner?.stop()
-  camera.value = 'off'
-}
+const startScan = () => camera.value?.start()
+const stopScan = () => camera.value?.stop()
 
 async function useCode(raw: string) {
   const candidate = normalize(raw)
@@ -123,8 +95,6 @@ onMounted(async () => {
   if (props.initialCode) await useCode(props.initialCode)
   else await startScan()
 })
-
-onBeforeUnmount(() => scanner?.destroy())
 </script>
 
 <template>
@@ -133,15 +103,12 @@ onBeforeUnmount(() => scanner?.destroy())
 
     <div v-show="step === 'scan'">
       <p class="muted">Scan the QR code shown on the juror’s device.</p>
-      <div v-show="camera === 'on'" class="video-wrap">
-        <video ref="video" muted playsinline />
-      </div>
-      <p v-if="camera === 'starting'" class="muted">Starting camera…</p>
-      <template v-if="camera === 'failed'">
-        <p class="error">{{ cameraError }}</p>
-        <!-- Without HTTPS a retry can't succeed. -->
-        <button v-if="isSecureContext" type="button" @click="startScan">Try camera again</button>
-      </template>
+      <QrCamera
+        ref="camera"
+        :autostart="false"
+        hint="Type the code instead."
+        @scan="(text) => useCode(extractCode(text))"
+      />
       <form class="row" @submit.prevent="useCode(manualCode)">
         <input
           v-model="manualCode"
@@ -181,18 +148,6 @@ onBeforeUnmount(() => scanner?.destroy())
 <style scoped>
 .scanner {
   max-width: 32rem;
-}
-.video-wrap {
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: #000;
-  margin-bottom: 0.75rem;
-}
-video {
-  display: block;
-  width: 100%;
-  max-height: 60vh;
-  object-fit: cover;
 }
 .row {
   display: flex;

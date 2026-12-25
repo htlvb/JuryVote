@@ -55,12 +55,15 @@ type AdminContestsController(contests: ContestService) =
             return this.RespondEmpty result
         }
 
-    /// Appends a jury stage.
+    /// Appends a stage (kind "jury" or "public").
     [<HttpPost("{id:long}/stages")>]
-    member this.AddStage(id: int64, [<FromBody>] request: Dtos.NameRequest) =
+    member this.AddStage(id: int64, [<FromBody>] request: Dtos.AddStageRequest) =
         task {
-            let! result = contests.AddStage(id, request.Name)
-            return this.Respond(result, fun stageId -> box {| id = stageId |})
+            match Dtos.parseKind request.Kind with
+            | Error e -> return this.Error e
+            | Ok kind ->
+                let! result = contests.AddStage(id, request.Name, kind)
+                return this.Respond(result, fun stageId -> box {| id = stageId |})
         }
 
     [<HttpDelete("{id:long}/stages/{stageId:long}")>]

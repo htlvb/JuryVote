@@ -15,6 +15,8 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
           ClosesAt = None
           Advancement = AllTeams
           Criteria = []
+          Options = []
+          PublicResults = false
           Weights = [] }
 
     let getDetails contestId =
@@ -89,6 +91,16 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
                       ClosesAt = None
                       Advancement = overview.Stage.Advancement
                       Criteria = criteria
+                      Options =
+                        details
+                        |> Option.map _.Options
+                        |> Option.defaultValue []
+                        |> List.map (fun o ->
+                            { Id = None
+                              Name = o.Name
+                              Points = o.Points
+                              Count = o.Count })
+                      PublicResults = overview.Stage.PublicResults
                       Weights =
                         details
                         |> Option.map _.Weights
@@ -119,8 +131,8 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
             do! contests.SaveTeams(contestId, teams)
         }
 
-    /// Appends a jury stage. It opens when the stage before it closes.
-    member _.AddStage(contestId: int64, name: string) =
+    /// Appends a stage. It opens when the stage before it closes. Public stages start with the default options.
+    member _.AddStage(contestId: int64, name: string, kind: StageKind) =
         taskResult {
             let! _ = getOpen contestId
 
@@ -128,6 +140,7 @@ type ContestService(contests: IContestStore, stages: IStageStore, clock: TimePro
                 Validation.stage
                     { defaultStage with
                         Name = name
+                        Kind = kind
                         Advancement = AllTeams }
 
             let! id = stages.Add(contestId, stage)

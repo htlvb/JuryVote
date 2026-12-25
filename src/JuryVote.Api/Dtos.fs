@@ -34,7 +34,9 @@ type ContestSummaryDto =
       /// The open stage, or the last one once the contest has ended.
       CurrentStageId: int64 option
       CurrentStageName: string option
-      /// Jurors of the current stage.
+      /// "jury" | "public"
+      CurrentStageKind: string option
+      /// Jurors or voters of the current stage.
       JurorCount: int }
 
 /// rule: "all" | "top" | "minPoints" | "minPercent"; value: N, points or percent.
@@ -68,6 +70,12 @@ type ContestDto =
 
 type WeightDto = { StageId: int64; Weight: float }
 
+type VoteOptionDto =
+    { Id: int64
+      Name: string
+      Points: int
+      Count: int }
+
 type StageRefDto =
     { Id: int64
       Position: int
@@ -94,6 +102,10 @@ type StageDto =
       Teams: TeamDto array
       Criteria: CriterionDto array
       Jurors: JurorDto array
+      /// Public stage.
+      Options: VoteOptionDto array
+      PublicResults: bool
+      VoterCount: int
       /// Effective weights (at least the stage itself), in stage order.
       Weights: WeightDto array
       EarlierStages: StageRefDto array
@@ -122,6 +134,8 @@ type CriterionAverageDto =
 
 type StagePartDto = { StageId: int64; Percent: float }
 
+type OptionCountDto = { OptionId: int64; Count: int }
+
 type TeamScoreDto =
     { TeamId: int64
       Title: string
@@ -139,9 +153,12 @@ type TeamScoreDto =
       Advances: bool option
       /// Only advances because of a tie at the cut-off.
       Tied: bool
+      /// Jurors (public: voters) with at least one vote for the team.
       JurorsVoted: int
       JurorsComplete: int
-      Criteria: CriterionAverageDto array }
+      Criteria: CriterionAverageDto array
+      /// Public stage: how often each option was given.
+      Options: OptionCountDto array }
 
 type CellDto =
     { JurorId: int64
@@ -156,7 +173,9 @@ type ResultsDto =
       MissingVotes: int
       Ranking: TeamScoreDto array
       Cells: CellDto array
-      Votes: VoteDto array }
+      Votes: VoteDto array
+      /// Public stage: voters who gave at least one vote.
+      VotersVoted: int }
 
 type BallotVoteDto =
     { TeamId: int64
@@ -187,6 +206,7 @@ type PresentationDto =
       StageId: int64
       StageName: string
       StageCount: int
+      Kind: string
       IsLast: bool
       /// Earlier stages count towards the ranking: Percent is the combined value.
       IsCombined: bool
@@ -215,12 +235,22 @@ type CriterionInputDto =
 type AdvancementInputDto = { Rule: string; Value: float option }
 
 [<CLIMutable>]
+type VoteOptionInputDto =
+    { Id: int64 option
+      Name: string
+      Points: int
+      Count: int }
+
+[<CLIMutable>]
 type StageInputDto =
     { Name: string
       Kind: string
       ClosesAt: DateTimeOffset option
       Advancement: AdvancementInputDto
-      Criteria: CriterionInputDto array }
+      Criteria: CriterionInputDto array
+      /// Public stage; empty: the default options.
+      Options: VoteOptionInputDto array
+      PublicResults: bool }
 
 /// Without stages, the contest gets a single jury stage.
 [<CLIMutable>]
@@ -253,12 +283,67 @@ type WeightInputDto = { StageId: int64; Weight: float }
 [<CLIMutable>]
 type StageSettingsRequest =
     { Name: string
+      Kind: string
+      PublicResults: bool
       ClosesAt: DateTimeOffset option
       Advancement: AdvancementInputDto
       Weights: WeightInputDto array }
 
 [<CLIMutable>]
 type StageTeamsRequest = { TeamIds: int64 array }
+
+[<CLIMutable>]
+type OptionsRequest = { Options: VoteOptionInputDto array }
+
+[<CLIMutable>]
+type AddStageRequest = { Name: string; Kind: string }
+
+[<CLIMutable>]
+type RedeemCodeRequest = { Code: string }
+
+[<CLIMutable>]
+type PublicVoteRequest = { TeamId: int64; OptionId: int64 option }
+
+[<CLIMutable>]
+type IssueScreenRequest = { Slots: int }
+
+// ---- Public voting and issuing responses -------------------------------------------------------------
+
+type PublicVoteDto = { TeamId: int64; OptionId: int64 }
+
+type VoterBallotDto =
+    { ContestName: string
+      StageName: string
+      ClosesAt: DateTimeOffset option
+      CurrentTeamId: int64 option
+      Teams: TeamDto array
+      Options: VoteOptionDto array
+      Votes: PublicVoteDto array }
+
+type VoterRankDto =
+    { Rank: int
+      Title: string
+      Subtitle: string
+      Points: float }
+
+type VoterResultDto =
+    { StageName: string
+      /// False: the result is private ("thank you" screen).
+      Visible: bool
+      Ranking: VoterRankDto array }
+
+type IssueStageDto =
+    { StageId: int64
+      StageName: string
+      ContestName: string
+      ClosesAt: DateTimeOffset option }
+
+type IssuedSlotDto = { Slot: int; Code: string }
+
+type IssueScreenDto =
+    { Slots: IssuedSlotDto array
+      /// Codes of this screen that have been redeemed.
+      Issued: int }
 
 [<CLIMutable>]
 type MoveRequest = { Offset: int }
@@ -314,29 +399,36 @@ let advancementInput (a: AdvancementInputDto) : Advancement =
         | "minPercent" -> MinPercent value
         | _ -> AllTeams
 
+let parseKind (value: string) : Result<StageKind, AppError> =
+    match value with
+    | "jury"
+    | null -> Ok Jury
+    | "public" -> Ok Public
+    | other -> Error(Invalid $"Unknown stage kind '{other}'.")
+
+let voteOptionInputs (xs: VoteOptionInputDto array) : VoteOptionInput list =
+    xs
+    |> arrayOrEmpty
+    |> List.map (fun o ->
+        { Id = o.Id
+          Name = o.Name
+          Points = o.Points
+          Count = o.Count })
+
 let stageInputs (xs: StageInputDto array) : Result<StageInput list, AppError> =
     xs
     |> arrayOrEmpty
     |> List.traverseResultM (fun s ->
-        match s.Kind with
-        | "jury"
-        | null ->
-            Ok
-                { Name = s.Name
-                  Kind = Jury
-                  ClosesAt = s.ClosesAt
-                  Advancement = advancementInput s.Advancement
-                  Criteria = criterionInputs s.Criteria
-                  Weights = [] }
-        | "public" ->
-            Ok
-                { Name = s.Name
-                  Kind = Public
-                  ClosesAt = s.ClosesAt
-                  Advancement = advancementInput s.Advancement
-                  Criteria = []
-                  Weights = [] }
-        | other -> Error(Invalid $"Unknown stage kind '{other}'."))
+        parseKind s.Kind
+        |> Result.map (fun kind ->
+            { Name = s.Name
+              Kind = kind
+              ClosesAt = s.ClosesAt
+              Advancement = advancementInput s.Advancement
+              Criteria = if kind = Jury then criterionInputs s.Criteria else []
+              Options = if kind = Public then voteOptionInputs s.Options else []
+              PublicResults = s.PublicResults
+              Weights = [] }))
 
 let status (s: Stage) =
     match s.Status with
@@ -368,6 +460,7 @@ let summary (s: ContestSummary) : ContestSummaryDto =
       StageCount = s.StageCount
       CurrentStageId = s.CurrentStageId
       CurrentStageName = s.CurrentStageName
+      CurrentStageKind = s.CurrentStageKind |> Option.map kind
       JurorCount = s.JurorCount }
 
 let contest (d: ContestDetails) : ContestDto =
@@ -393,6 +486,12 @@ let contest (d: ContestDetails) : ContestDto =
               TeamCount = o.TeamCount
               JurorCount = o.JurorCount })
         |> Array.ofList }
+
+let voteOption (o: VoteOption) : VoteOptionDto =
+    { Id = o.Id
+      Name = o.Name
+      Points = o.Points
+      Count = o.Count }
 
 let stageRef (s: Stage) : StageRefDto =
     { Id = s.Id
@@ -425,6 +524,9 @@ let stage (d: StageDetails) : StageDto =
               Name = j.Name
               CreatedAt = j.CreatedAt })
         |> Array.ofList
+      Options = d.Options |> List.map voteOption |> Array.ofList
+      PublicResults = d.Stage.PublicResults
+      VoterCount = d.VoterCount
       Weights =
         d.EffectiveWeights
         |> List.map (fun w ->
@@ -436,14 +538,18 @@ let stage (d: StageDetails) : StageDto =
       NextStage = d.NextStage |> Option.map stageRef
       PreviousTeams = d.PreviousTeams |> List.map team |> Array.ofList }
 
-let stageSettings (r: StageSettingsRequest) : StageSettings =
-    { Name = r.Name
-      ClosesAt = r.ClosesAt
-      Advancement = advancementInput r.Advancement
-      Weights =
-        r.Weights
-        |> arrayOrEmpty
-        |> List.map (fun w -> { SourceStageId = w.StageId; Weight = w.Weight }) }
+let stageSettings (r: StageSettingsRequest) : Result<StageSettings, AppError> =
+    parseKind r.Kind
+    |> Result.map (fun kind ->
+        { Name = r.Name
+          Kind = kind
+          PublicResults = r.PublicResults
+          ClosesAt = r.ClosesAt
+          Advancement = advancementInput r.Advancement
+          Weights =
+            r.Weights
+            |> arrayOrEmpty
+            |> List.map (fun w -> { SourceStageId = w.StageId; Weight = w.Weight }) })
 
 let pairingTarget (c: Contest, s: Stage) : PairingTargetDto =
     { StageId = s.Id
@@ -481,6 +587,10 @@ let results (res: StageResults) : ResultsDto =
                     { CriterionId = a.CriterionId
                       Average = a.Average
                       VoteCount = a.VoteCount })
+                |> Array.ofList
+              Options =
+                t.Options
+                |> List.map (fun o -> { OptionId = o.OptionId; Count = o.Count })
                 |> Array.ofList })
         |> Array.ofList
       Cells =
@@ -499,7 +609,8 @@ let results (res: StageResults) : ResultsDto =
               TeamId = v.TeamId
               CriterionId = v.CriterionId
               Score = v.Score })
-        |> Array.ofList }
+        |> Array.ofList
+      VotersVoted = res.VotersVoted }
 
 let ballot (b: Ballot) : BallotDto =
     { ContestName = b.Contest.Name
@@ -526,6 +637,7 @@ let presentation (d: StageDetails, maxTotal: float, slides: PresentationSlide li
       StageId = d.Stage.Id
       StageName = d.Stage.Name
       StageCount = d.StageCount
+      Kind = kind d.Stage.Kind
       IsLast = d.IsLast
       IsCombined = d.IsCombined
       MaxTotal = maxTotal
@@ -539,3 +651,43 @@ let presentation (d: StageDetails, maxTotal: float, slides: PresentationSlide li
               Percent = s.Percent
               Advances = s.Advances })
         |> Array.ofList }
+
+let voterBallot (b: VoterBallot) : VoterBallotDto =
+    { ContestName = b.Contest.Name
+      StageName = b.Stage.Name
+      ClosesAt = b.Stage.ClosesAt
+      CurrentTeamId = b.Stage.CurrentTeamId
+      Teams = b.Teams |> List.map team |> Array.ofList
+      Options = b.Options |> List.map voteOption |> Array.ofList
+      Votes =
+        b.Votes
+        |> List.map (fun v -> { TeamId = v.TeamId; OptionId = v.OptionId })
+        |> Array.ofList }
+
+let voterResult (r: VoterResult) : VoterResultDto =
+    match r with
+    | Shown(stage, ranking) ->
+        { StageName = stage.Name
+          Visible = true
+          Ranking =
+            ranking
+            |> List.map (fun t ->
+                { Rank = t.Rank
+                  Title = t.Team.Title
+                  Subtitle = t.Team.Subtitle
+                  Points = t.Total })
+            |> Array.ofList }
+    | Hidden stage ->
+        { StageName = stage.Name
+          Visible = false
+          Ranking = [||] }
+
+let issueStage (c: Contest, s: Stage) : IssueStageDto =
+    { StageId = s.Id
+      StageName = s.Name
+      ContestName = c.Name
+      ClosesAt = s.ClosesAt }
+
+let issueScreen (slots: IssuedSlot list, issued: int) : IssueScreenDto =
+    { Slots = slots |> List.map (fun s -> { Slot = s.Slot; Code = s.Code }) |> Array.ofList
+      Issued = issued }

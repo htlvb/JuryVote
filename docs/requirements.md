@@ -9,16 +9,20 @@ Several contests can run in parallel.
 |---|---|
 | Contest | name, created at, ended at (null = open) |
 | Team | title (e.g. product name), subtitle (e.g. team members), pitch order; belongs to the contest |
-| Stage | contest, position, name, kind (jury; public voting is planned), advancement rule, opened/closed at, "now pitching" team |
+| Stage | contest, position, name, kind (jury / public), advancement rule, closing time, opened/closed at, "now pitching" team, result visibility (public stages) |
 | Stage team | the teams of a stage (all teams for stage 1, the advancing teams for later stages) |
 | Criterion | name, description, weight (> 0), min score, max score (whole numbers), order; belongs to a jury stage |
 | Juror | name, stage |
 | Vote | juror × team × criterion → score |
+| Vote option | public stage: name, points, how many teams a voter can give it (e.g. Favorit 1 point × 3, Topfavorit 2 points × 1) |
+| Voter | anonymous visitor of a public stage, known only by their cookie |
+| Public vote | voter × team → option (one option per team and voter) |
+| Access code | single-use code shown as a QR code on an issuing screen tile; redeeming it creates a voter |
 
 ## Contest lifecycle
 
-A contest is a sequence of **stages** (see `docs/plan-stages.md`; implemented so far: jury stages, closing,
-advancement, timed closing, combined rankings). A contest created without stages gets one jury stage, "Jury vote".
+A contest is a sequence of **stages** (see `docs/plan-stages.md`): jury stages and public voting stages,
+closing (manual or timed), advancement, combined rankings. A contest created without stages gets one jury stage, "Jury vote".
 
 - A contest is **open** as soon as it is created (no draft state); its first stage opens with it.
 - **Stage status:** *Planned* (waits for the stage before it) → *Open* (the contest's current stage, no participants
@@ -76,6 +80,35 @@ advancement, timed closing, combined rankings). A contest created without stages
 - A juror sees only their own scores.
 - Polls the ballot every 10 s (stage closed → pairing screen).
 
+## Public voting
+
+- **Issuing** (role `juryvote-publicvotingaccesscodeissuer`, configurable as `Keycloak:IssuerRole`; admins don't have
+  it by default): `/issue` lists the open public stages, `/issue/<stage>` fills the screen with 1, 2 or 4 QR codes (no tile numbers)
+  (`?tiles=4` presets the layout; otherwise the last one used on the device). Each tile shows its own single-use code;
+  when it is redeemed, only that tile changes. Codes have 132 bit, belong to one screen (a random id per browser tab)
+  and tile, and expire when their tile is dropped from the layout or the stage closes. The screen polls every 2 s
+  (no countdown) and shows how many of its codes were redeemed. Issuers can't use any admin API. Admins who also
+  have the role see "Issue codes" links on the contest list and the stage page.
+- **Redeeming:** the QR code opens `/v/<code>`; the page redeems it with a POST (rate-limited per IP, default
+  300/min: visitors share the venue's IP) and continues at `/v`. The server creates a voter and sets the voter
+  cookie (until closing time + 1 h, or 1 day without a closing time). A phone that already votes in that stage keeps
+  its voter and the code stays unused. A lost cookie can't be recovered; its votes stay counted.
+  If the code is unknown or already used (e.g. two visitors scanned the same tile), or the phone has no voter yet, the
+  page offers "Neuen QR-Code scannen": the same camera scanner as for jurors (shared component `QrCamera`) reads the
+  tile's next code and redeems it. Without a camera (it needs HTTPS) it tells the visitor to use the phone's camera app.
+- **Voting screen (German):** stage name, the closing time ("Abstimmung endet um 17:00 · noch 12 Min.") if set,
+  remaining votes per option, one card per team with one button per option (tap the selected option again to remove
+  it; options with nothing left are disabled for other teams). The "now pitching" team is highlighted and scrolled to.
+  Every tap is saved immediately (saves of one team in order); only failed saves are shown. The server enforces the
+  counts atomically and refuses votes from the closing time on. No double-tap zoom (`touch-action: manipulation`;
+  the jury ballot too). Polls every 10 s.
+- **After closing:** the screen shows the stage's ranking with points if the stage's result is public, otherwise
+  "Danke für deine Stimmen!".
+- **Scoring:** points per team = Σ points of the options given; % = share of the best team's points (used for
+  combined rankings and "minimum %").
+- Vote options: names can change until the stage closes; points, counts and the set of options only until the first
+  voter. The kind of a stage can change until it is running; a stage that becomes public gets the default options.
+
 ## Admin UI
 
 - Sign-in through Keycloak (OIDC). Requires the role `juryvote-admin` (realm role or client role).
@@ -89,10 +122,17 @@ advancement, timed closing, combined rankings). A contest created without stages
   The last stage shows the final ranking; earlier stages show only the advancing teams (alphabetically on the
   "all" slide). Scores can be shown or hidden. No polling.
 
+## QR codes
+
+All QR codes (jury pairing screen, issuing screen) use the component `QrCode`: dark on white, and while any QR code
+is shown the screen stays on (Screen Wake Lock API; needs HTTPS or localhost, taken again when the page becomes
+visible). Web pages can't change the screen brightness; the white background is the brightest a page can be.
+
 ## Polling
 
 Every polling screen shows a countdown. Clicking it refreshes immediately and restarts the countdown.
-Rule: intervals below 5 seconds poll in the background without a countdown (currently the jury pairing screen, 2 s).
+Rule: intervals below 5 seconds poll in the background without a countdown (currently the jury pairing screen and
+the issuing screen, 2 s).
 
 ## Technical
 
@@ -101,8 +141,9 @@ Rule: intervals below 5 seconds poll in the background without a countdown (curr
   in order at startup; applied versions are recorded in `schema_version`.
 - Core logic (`JuryVote.Core`): pure scoring, plus services that depend on small, specific interfaces and on `TimeProvider`.
   Controllers only translate HTTP ↔ service calls. No `IOptions`.
-- Auth: cookie-based with policies `Admin` (admin cookie + role claim) and `Juror` (juror cookie + a database check that
-  the juror exists and the contest is open).
+- Auth: cookie-based with policies `Admin` (admin cookie + role claim), `Issuer` (admin cookie + issuer role claim),
+  `Juror` (juror cookie + a database check that the juror exists and the contest is open) and `Voter` (voter cookie;
+  the services check the stage).
   CSRF: SameSite cookies plus a required `X-JuryVote` header on unsafe API requests.
-- Frontend: Vue 3 + TypeScript + Vite, no component library, English only. In production the API serves it.
+- Frontend: Vue 3 + TypeScript + Vite, no component library. English, except the visitor screens (German). In production the API serves it.
 - Tests: Expecto (scoring, plus services against in-memory SQLite).

@@ -30,7 +30,8 @@ CREATE TABLE stage (
     advance_value   REAL    NULL,
     opened_at       TEXT    NULL,
     closed_at       TEXT    NULL,
-    current_team_id INTEGER NULL REFERENCES team (id) ON DELETE SET NULL
+    current_team_id INTEGER NULL REFERENCES team (id) ON DELETE SET NULL,
+    public_results  INTEGER NOT NULL DEFAULT 0 -- public stage: voters see the result after closing
 );
 CREATE INDEX ix_stage_contest ON stage (contest_id, position);
 
@@ -90,3 +91,46 @@ CREATE TABLE pairing (
     juror_id   INTEGER NULL REFERENCES juror (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_pairing_device ON pairing (device_id);
+
+-- Public voting: what a voter can give, e.g. ("Favorit", 1 point, to up to 3 teams).
+CREATE TABLE vote_option (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    stage_id   INTEGER NOT NULL REFERENCES stage (id) ON DELETE CASCADE,
+    name       TEXT    NOT NULL,
+    points     INTEGER NOT NULL CHECK (points > 0),
+    max_count  INTEGER NOT NULL CHECK (max_count > 0), -- how many teams a voter can give this option
+    sort_order INTEGER NOT NULL
+);
+CREATE INDEX ix_vote_option_stage ON vote_option (stage_id);
+
+-- An anonymous visitor of a public stage, known only by their cookie.
+CREATE TABLE voter (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    stage_id   INTEGER NOT NULL REFERENCES stage (id) ON DELETE CASCADE,
+    created_at TEXT    NOT NULL
+);
+CREATE INDEX ix_voter_stage ON voter (stage_id);
+
+-- At most one option per voter and team.
+CREATE TABLE public_vote (
+    voter_id   INTEGER NOT NULL REFERENCES voter (id) ON DELETE CASCADE,
+    team_id    INTEGER NOT NULL REFERENCES team (id) ON DELETE CASCADE,
+    option_id  INTEGER NOT NULL REFERENCES vote_option (id) ON DELETE CASCADE,
+    updated_at TEXT    NOT NULL,
+    PRIMARY KEY (voter_id, team_id)
+);
+CREATE INDEX ix_public_vote_option ON public_vote (option_id);
+
+-- Single-use codes shown as QR codes on issuing screens. Each screen (random id per browser tab) has numbered
+-- slots (tiles); a slot shows its one unredeemed code. Redeemed codes stay for counting.
+CREATE TABLE access_code (
+    code        TEXT    PRIMARY KEY,
+    stage_id    INTEGER NOT NULL REFERENCES stage (id) ON DELETE CASCADE,
+    screen_id   TEXT    NOT NULL,
+    slot        INTEGER NOT NULL,
+    issued_at   TEXT    NOT NULL,
+    issued_by   TEXT    NOT NULL,
+    redeemed_at TEXT    NULL,
+    voter_id    INTEGER NULL REFERENCES voter (id) ON DELETE SET NULL
+);
+CREATE INDEX ix_access_code_screen ON access_code (stage_id, screen_id, slot);

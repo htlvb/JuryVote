@@ -35,8 +35,11 @@ type AdminStagesController(stages: StageService) =
     [<HttpPut("{id:long}/settings")>]
     member this.SaveSettings(id: int64, [<FromBody>] request: Dtos.StageSettingsRequest) =
         task {
-            let! result = stages.SaveSettings(id, Dtos.stageSettings request)
-            return this.RespondEmpty result
+            match Dtos.stageSettings request with
+            | Error e -> return this.Error e
+            | Ok settings ->
+                let! result = stages.SaveSettings(id, settings)
+                return this.RespondEmpty result
         }
 
     /// Teams of an opened later stage, until its first juror joins.
@@ -45,6 +48,13 @@ type AdminStagesController(stages: StageService) =
         task {
             let teamIds = if isNull request.TeamIds then [] else List.ofArray request.TeamIds
             let! result = stages.SaveTeams(id, teamIds)
+            return this.RespondEmpty result
+        }
+
+    [<HttpPut("{id:long}/options")>]
+    member this.SaveOptions(id: int64, [<FromBody>] request: Dtos.OptionsRequest) =
+        task {
+            let! result = stages.SaveOptions(id, Dtos.voteOptionInputs request.Options)
             return this.RespondEmpty result
         }
 

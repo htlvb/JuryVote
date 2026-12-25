@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { ref, watchEffect } from 'vue'
-import QRCode from 'qrcode'
 import { api } from '../../api'
 import logo from '../../assets/logo.svg'
 import { fmtCode } from '../../format'
 import type { PairingStatus } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
+import QrCode from '../../components/QrCode.vue'
 
 const props = defineProps<{ code: string }>()
 const emit = defineEmits<{
@@ -16,12 +15,7 @@ const emit = defineEmits<{
   code: [code: string]
 }>()
 
-const qrSvg = ref('')
 const pairUrl = (code: string) => `${location.origin}/admin/pair?code=${encodeURIComponent(code)}`
-
-watchEffect(async () => {
-  qrSvg.value = await QRCode.toString(pairUrl(props.code), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
-})
 
 async function poll() {
   const result = await api.get<PairingStatus>('/api/jury/pairing')
@@ -41,7 +35,8 @@ async function poll() {
 
     <div class="content">
       <p class="muted">Show this code to the organizer to join the jury.</p>
-      <div class="qr" v-html="qrSvg" />
+      <!-- Keeps the screen on while shown. -->
+      <QrCode class="qr" :value="pairUrl(code)" />
       <p class="code">{{ fmtCode(code) }}</p>
     </div>
     <!-- 2 s interval: polls without an indicator (see PollTimer) -->
@@ -85,11 +80,6 @@ h1 {
   margin: 1rem auto;
   max-width: 20rem;
   box-shadow: var(--shadow);
-}
-.qr :deep(svg) {
-  display: block;
-  width: 100%;
-  height: auto;
 }
 .code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

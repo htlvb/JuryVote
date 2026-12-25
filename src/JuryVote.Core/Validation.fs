@@ -56,6 +56,30 @@ let criterion (c: CriterionInput) =
                 Description = description }
     }
 
+let MaxVoteOptions = 10
+
+let voteOption (o: VoteOptionInput) =
+    result {
+        let! name = requiredText "Option name" 50 o.Name
+        do! (o.Points >= 1 && o.Points <= 100) |> Result.requireTrue (Invalid "Points must be between 1 and 100.")
+        do! (o.Count >= 1 && o.Count <= 100) |> Result.requireTrue (Invalid "The number of teams per option must be between 1 and 100.")
+        return { o with Name = name }
+    }
+
+let voteOptions (options: VoteOptionInput list) =
+    result {
+        do!
+            (options.Length <= MaxVoteOptions)
+            |> Result.requireTrue (Invalid $"A stage can have at most {MaxVoteOptions} vote options.")
+
+        return! options |> List.traverseResultM voteOption
+    }
+
+/// The options a new public stage starts with.
+let defaultVoteOptions: VoteOptionInput list =
+    [ { Id = None; Name = "Favorit"; Points = 1; Count = 3 }
+      { Id = None; Name = "Topfavorit"; Points = 2; Count = 1 } ]
+
 let advancement (a: Advancement) =
     match a with
     | AllTeams -> Ok a
@@ -69,15 +93,19 @@ let advancement (a: Advancement) =
 let stage (s: StageInput) =
     result {
         let! name = stageName s.Name
-        do! (s.Kind = Jury) |> Result.requireTrue (Invalid "Public voting stages aren't available yet.")
         let! advancement = advancement s.Advancement
         let! criteria = s.Criteria |> List.traverseResultM criterion
+        let! options = voteOptions s.Options
+
+        let options =
+            if s.Kind = Public && options.IsEmpty then defaultVoteOptions else options
 
         return
             { s with
                 Name = name
                 Advancement = advancement
-                Criteria = criteria |> List.map (fun c -> { c with Id = None }) }
+                Criteria = criteria |> List.map (fun c -> { c with Id = None })
+                Options = options |> List.map (fun o -> { o with Id = None }) }
     }
 
 /// Weights must not be negative and must add up to 100 %.

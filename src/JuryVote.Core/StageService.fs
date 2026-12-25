@@ -21,10 +21,13 @@ type StageResults =
       /// Teams that go on (open stage: if it closed now; closed stage: the next stage's teams). Empty for the last stage.
       Advancing: Set<int64>
       /// Advancing teams that only advance because they are tied at the cut-off.
-      Tied: Set<int64> }
+      Tied: Set<int64>
+      /// Public stage: voters who gave at least one vote.
+      VotersVoted: int }
 
 /// Admin use cases around one stage: criteria, now pitching, jurors, closing, results.
-type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, clock: TimeProvider) =
+type StageService
+    (stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, publicVotes: IPublicVoteStore, clock: TimeProvider) =
 
     let getDetails stageId =
         taskResult {
@@ -44,16 +47,29 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
         |> List.tryFind (fun j -> j.Id = jurorId)
         |> Result.requireSome (NotFound "Jury member not found.")
 
+    /// Votes (jury) and the stage's own scores; public stages also return how many voters voted.
+    let calculateWith (details: StageDetails) =
+        task {
+            match details.Stage.Kind with
+            | Jury ->
+                let! stageVotes = votes.ForStage details.Stage.Id
+                return stageVotes, Scoring.calculate details.Teams details.Criteria details.Jurors stageVotes, 0
+            | Public ->
+                let! stageVotes = publicVotes.ForStage details.Stage.Id
+                let voted = stageVotes |> List.map _.VoterId |> List.distinct |> List.length
+                return [], Scoring.calculatePublic details.Teams details.Options stageVotes, voted
+        }
+
     let calculate (details: StageDetails) =
         task {
-            let! stageVotes = votes.ForStage details.Stage.Id
-            return stageVotes, Scoring.calculate details.Teams details.Criteria details.Jurors stageVotes
+            let! stageVotes, scores, _ = calculateWith details
+            return stageVotes, scores
         }
 
     /// Own scores plus the ranking that combines the weighted earlier stages.
     let evaluate (details: StageDetails) =
         task {
-            let! stageVotes, scores = calculate details
+            let! stageVotes, scores, votersVoted = calculateWith details
             let parts = ResizeArray()
 
             for w in details.EffectiveWeights do
@@ -88,7 +104,8 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
                   Scores = scores
                   Standings = standings
                   Advancing = advancing
-                  Tied = tied }
+                  Tied = tied
+                  VotersVoted = votersVoted }
         }
 
     let close (details: StageDetails) (at: DateTimeOffset) =
@@ -100,7 +117,7 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
 
     member _.Get(stageId: int64) = getDetails stageId
 
-    member _.OpenJuryStages() = stages.OpenJuryStages()
+    member _.OpenJuryStages() = stages.CurrentStages Jury
 
     /// Criteria can be edited until the stage closes. Once it has jurors, only text and weights can change.
     member _.SaveCriteria(stageId: int64, criteria: CriterionInput list) =
@@ -133,6 +150,36 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
                     )
 
             do! stages.SaveCriteria(stageId, criteria)
+        }
+
+    /// Vote options can be edited until the stage closes. Once it has voters, only names can change.
+    member _.SaveOptions(stageId: int64, options: VoteOptionInput list) =
+        taskResult {
+            let! details = getDetails stageId
+            do! (details.Stage.Status <> Closed) |> Result.requireTrue (Conflict "The stage is closed.")
+            do! (details.Stage.Kind = Public) |> Result.requireTrue (Invalid "Only public stages have vote options.")
+            let! options = Validation.voteOptions options
+            do! (not options.IsEmpty) |> Result.requireTrue (Invalid "A public stage needs at least one vote option.")
+            do! Validation.knownIds "vote option" (details.Options |> List.map _.Id) (options |> List.choose _.Id)
+
+            if details.IsStructureLocked then
+                let existing = details.Options |> List.map (fun o -> o.Id, o) |> Map.ofList
+
+                let unchanged =
+                    options.Length = existing.Count
+                    && options
+                       |> List.forall (fun o ->
+                           match o.Id |> Option.bind existing.TryFind with
+                           | Some old -> old.Points = o.Points && old.Count = o.Count
+                           | None -> false)
+
+                do!
+                    unchanged
+                    |> Result.requireTrue (
+                        Conflict "Once voters have joined, options can't be added or removed and their points and counts can't change."
+                    )
+
+            do! stages.SaveOptions(stageId, options)
         }
 
     member _.SetCurrentTeam(stageId: int64, teamId: int64 option) =
@@ -182,6 +229,10 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
             let! name = Validation.stageName settings.Name
             let! advancement = Validation.advancement settings.Advancement
 
+            do!
+                (settings.Kind = details.Stage.Kind || not details.IsStructureLocked)
+                |> Result.requireTrue (Conflict "The kind of stage can't change once it has participants.")
+
             match details.Stage.Status, settings.ClosesAt with
             | Running, closesAt ->
                 do!
@@ -211,10 +262,16 @@ type StageService(stages: IStageStore, jurors: IJurorStore, votes: IVoteStore, c
                 stages.SaveSettings(
                     stageId,
                     { Name = name
+                      Kind = settings.Kind
+                      PublicResults = settings.PublicResults
                       ClosesAt = settings.ClosesAt
                       Advancement = advancement
                       Weights = weights }
                 )
+
+            // A stage that becomes public starts with the default options.
+            if settings.Kind = Public && details.Options.IsEmpty then
+                do! stages.SaveOptions(stageId, Validation.defaultVoteOptions)
         }
 
     /// Changes the teams of an opened later stage (e.g. a wildcard from the previous stage, or a team that withdrew)

@@ -30,6 +30,9 @@ In VS Code: run the task **Dev** (the default build task, Ctrl+Shift+B). It also
 - Jury device: open http://localhost:5173 to see a pairing code and QR code.
 - Admin: http://localhost:5173/admin. Sign in as `organizer` / `organizer` (has `juryvote-admin`) or as
   `guest` / `guest` (no access).
+- Public voting: http://localhost:5173/issue, signed in as `issuer` / `issuer` (only the issuer role), shows QR codes
+  for open public stages; scanning one opens the voting screen (`/v/<code>`). The realm is imported when the Keycloak
+  container is created: after pulling a realm change, recreate it (`docker compose up -d --force-recreate`).
 - The browser camera needs a secure context. `localhost` is fine; to scan from a phone, serve the app over HTTPS
   (e.g. a reverse proxy or a tunnel) or type the code under the QR code.
 

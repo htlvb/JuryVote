@@ -294,6 +294,8 @@ function go(offset: number) {
   margin-top: 0.6rem;
 }
 .score {
+  /* No double-tap zoom while tapping scores quickly. */
+  touch-action: manipulation;
   height: 2.9rem;
   font-size: 1.1rem;
   font-weight: 600;

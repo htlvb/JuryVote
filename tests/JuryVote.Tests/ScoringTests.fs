@@ -145,6 +145,7 @@ let tests =
                     Total = total
                     Percent = percent
                     Criteria = []
+                    Options = []
                     JurorsVoted = 0
                     JurorsComplete = 0 }
 

@@ -27,6 +27,8 @@ type FakeCodes() =
             devices <- devices + 1
             $"device-{devices}"
 
+        member _.AccessCode() = Guid.NewGuid().ToString("N")
+
 type Env =
     { Db: SqliteConnectionFactory
       Clock: FakeTimeProvider
@@ -35,6 +37,7 @@ type Env =
       Stages: StageService
       Voting: VotingService
       Pairing: PairingService
+      Public: PublicVotingService
       Sessions: IJurorSessionCheck
       KeepAlive: SqliteConnection }
 
@@ -54,14 +57,16 @@ let create () =
     let stages = StageStore db
     let jurors = JurorStore db
     let votes = VoteStore db
+    let publicVotes = PublicVoteStore db
 
     { Db = db
       Clock = clock
       Codes = codes
       Contests = ContestService(contests, stages, clock)
-      Stages = StageService(stages, jurors, votes, clock)
+      Stages = StageService(stages, jurors, votes, publicVotes, clock)
       Voting = VotingService(jurors, stages, votes, clock)
       Pairing = PairingService(PairingStore db, stages, codes, clock)
+      Public = PublicVotingService(stages, publicVotes, AccessCodeStore db, codes, clock)
       Sessions = jurors
       KeepAlive = keepAlive }
 
@@ -109,7 +114,13 @@ let juryStage name (criteria: CriterionInput list) : StageInput =
       ClosesAt = None
       Advancement = AllTeams
       Criteria = criteria
+      Options = []
+      PublicResults = false
       Weights = [] }
+
+/// Public stage with the default options (Favorit 1 point × 3 teams, Topfavorit 2 points × 1 team).
+let publicStage name : StageInput =
+    { juryStage name [] with Kind = Public }
 
 let pitchCriteria = [ criterion "Innovation" 2.0 1 5; criterion "Fit" 1.0 0 10 ]
 

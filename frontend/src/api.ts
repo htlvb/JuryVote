@@ -39,7 +39,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     throw new ApiError(0, 'Network error: the server could not be reached.')
   }
 
-  if (res.status === 401 && url.startsWith('/api/admin')) return redirectToLogin()
+  if (res.status === 401 && (url.startsWith('/api/admin') || url.startsWith('/api/issue'))) return redirectToLogin()
 
   if (!res.ok) {
     let message = res.statusText || `Request failed (${res.status})`

@@ -4,7 +4,11 @@
   "sslRequired": "none",
   "roles": {
     "realm": [
-      { "name": "juryvote-admin", "description": "May manage JuryVote contests" }
+      { "name": "juryvote-admin", "description": "May manage JuryVote contests" },
+      {
+        "name": "juryvote-publicvotingaccesscodeissuer",
+        "description": "May issue public voting access codes (QR codes for visitors)"
+      }
     ]
   },
   "clients": [
@@ -18,11 +22,15 @@
       "secret": "dev-secret-change-me",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://localhost:5173/signin-oidc", "http://localhost:5080/signin-oidc"],
+      "redirectUris": [
+        "http://localhost:5173/signin-oidc",
+        "http://localhost:5080/signin-oidc",
+        "http://192.168.*"
+      ],
       "webOrigins": ["+"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:5080/*"
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:5080/*##http://192.168.*"
       }
     }
   ],
@@ -36,6 +44,16 @@
       "enabled": true,
       "credentials": [{ "type": "password", "value": "organizer", "temporary": false }],
       "realmRoles": ["juryvote-admin", "default-roles-juryvote"]
+    },
+    {
+      "username": "issuer",
+      "email": "issuer@example.com",
+      "firstName": "Ida",
+      "lastName": "Issuer",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "issuer", "temporary": false }],
+      "realmRoles": ["juryvote-publicvotingaccesscodeissuer", "default-roles-juryvote"]
     },
     {
       "username": "guest",

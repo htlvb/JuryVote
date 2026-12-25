@@ -7,18 +7,22 @@ open JuryVote.Api
 open JuryVote.Api.Auth
 
 [<ApiController; Route("api/admin"); Authorize(Policy = Policies.Admin)>]
-type AdminController(pairing: PairingService) =
+type AdminController(pairing: PairingService, authorization: IAuthorizationService) =
     inherit ApiController()
 
+    /// isIssuer: the admin may also issue public voting codes.
     [<HttpGet("me")>]
-    member this.Me() : IActionResult =
-        let name =
-            [ ClaimNames.Name; "name"; "email" ]
-            |> List.tryPick (fun t -> this.User.FindFirst t |> Option.ofObj)
-            |> Option.map _.Value
-            |> Option.defaultValue "Admin"
+    member this.Me() =
+        task {
+            let name =
+                [ ClaimNames.Name; "name"; "email" ]
+                |> List.tryPick (fun t -> this.User.FindFirst t |> Option.ofObj)
+                |> Option.map _.Value
+                |> Option.defaultValue "Admin"
 
-        this.Ok {| name = name |}
+            let! issuer = authorization.AuthorizeAsync(this.User, Policies.Issuer)
+            return this.Ok {| name = name; isIssuer = issuer.Succeeded |} :> IActionResult
+        }
 
     /// 204 if the code is waiting to be redeemed, 404 otherwise.
     [<HttpGet("pairings/{code}")>]

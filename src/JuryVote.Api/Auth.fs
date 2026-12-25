@@ -19,17 +19,32 @@ module Schemes =
     [<Literal>]
     let Juror = "JurorCookie"
 
+    /// Cookie for public voters: carries the voter id; valid until the stage's closing time + 1 h (or 1 day).
+    [<Literal>]
+    let Voter = "VoterCookie"
+
 module Policies =
     [<Literal>]
     let Admin = "Admin"
 
+    /// Keycloak users who issue public voting access codes (they don't need the admin role).
+    [<Literal>]
+    let Issuer = "Issuer"
+
     [<Literal>]
     let Juror = "Juror"
+
+    [<Literal>]
+    let Voter = "Voter"
 
 module RateLimits =
     /// Requesting pairing codes: anonymous and creates rows, so it is limited per IP address.
     [<Literal>]
     let Pairing = "pairing"
+
+    /// Redeeming public voting codes: anonymous and creates voters, limited per IP address.
+    [<Literal>]
+    let Redeem = "redeem"
 
 module ClaimNames =
     [<Literal>]
@@ -37,6 +52,9 @@ module ClaimNames =
 
     [<Literal>]
     let JurorId = "juryvote:juror"
+
+    [<Literal>]
+    let VoterId = "juryvote:voter"
 
     [<Literal>]
     let Role = "roles"
@@ -55,6 +73,17 @@ let jurorPrincipal (deviceId: string) (jurorId: int64 option) =
 
 let tryJurorId (user: ClaimsPrincipal) =
     match user.FindFirst ClaimNames.JurorId with
+    | null -> None
+    | claim ->
+        match System.Int64.TryParse claim.Value with
+        | true, id -> Some id
+        | _ -> None
+
+let voterPrincipal (voterId: int64) =
+    ClaimsPrincipal(ClaimsIdentity([ Claim(ClaimNames.VoterId, string voterId) ], Schemes.Voter))
+
+let tryVoterId (user: ClaimsPrincipal) =
+    match user.FindFirst ClaimNames.VoterId with
     | null -> None
     | claim ->
         match System.Int64.TryParse claim.Value with

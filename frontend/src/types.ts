@@ -30,7 +30,8 @@ export interface ContestSummary {
   /** The open stage, or the last one once the contest has ended. */
   currentStageId: number | null
   currentStageName: string | null
-  /** Jurors of the current stage. */
+  currentStageKind: StageKind | null
+  /** Jurors or voters of the current stage. */
   jurorCount: number
 }
 
@@ -74,6 +75,21 @@ export interface StageRef {
   name: string
 }
 
+/** Public stage: e.g. "Favorit", 1 point, to up to 3 teams per voter. */
+export interface VoteOption {
+  id: number
+  name: string
+  points: number
+  count: number
+}
+
+export interface VoteOptionInput {
+  id: number | null
+  name: string
+  points: number
+  count: number
+}
+
 export interface Stage {
   id: number
   contestId: number
@@ -95,6 +111,10 @@ export interface Stage {
   teams: Team[]
   criteria: Criterion[]
   jurors: Juror[]
+  /** Public stage. */
+  options: VoteOption[]
+  publicResults: boolean
+  voterCount: number
   /** Effective weights in % (at least the stage itself), in stage order. */
   weights: { stageId: number; weight: number }[]
   earlierStages: StageRef[]
@@ -138,6 +158,8 @@ export interface TeamScore {
   jurorsVoted: number
   jurorsComplete: number
   criteria: { criterionId: number; average: number | null; voteCount: number }[]
+  /** Public stage: how often each option was given. */
+  options: { optionId: number; count: number }[]
 }
 
 export interface Cell {
@@ -155,6 +177,8 @@ export interface Results {
   ranking: TeamScore[]
   cells: Cell[]
   votes: Vote[]
+  /** Public stage: voters who gave at least one vote. */
+  votersVoted: number
 }
 
 export interface Ballot {
@@ -174,6 +198,7 @@ export interface Presentation {
   stageId: number
   stageName: string
   stageCount: number
+  kind: StageKind
   isLast: boolean
   /** Earlier stages count: percent is the combined ranking value. */
   isCombined: boolean
@@ -196,4 +221,38 @@ export interface CriterionInput {
   weight: number
   minScore: number
   maxScore: number
+}
+
+// ---- Public voting ----------------------------------------------------------------------------
+
+export interface VoterBallot {
+  contestName: string
+  stageName: string
+  closesAt: string | null
+  currentTeamId: number | null
+  teams: Team[]
+  options: VoteOption[]
+  votes: { teamId: number; optionId: number }[]
+}
+
+export interface VoterResult {
+  stageName: string
+  /** false: private result ("thank you" screen). */
+  visible: boolean
+  ranking: { rank: number; title: string; subtitle: string; points: number }[]
+}
+
+// ---- Issuing ----------------------------------------------------------------------------------
+
+export interface IssueStage {
+  stageId: number
+  stageName: string
+  contestName: string
+  closesAt: string | null
+}
+
+export interface IssueScreen {
+  slots: { slot: number; code: string }[]
+  /** Codes of this screen that have been redeemed. */
+  issued: number
 }

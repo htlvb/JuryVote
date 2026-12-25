@@ -9,16 +9,22 @@ type CriterionAverage =
       Average: float option
       VoteCount: int }
 
+type OptionCount = { OptionId: int64; Count: int }
+
 type TeamScore =
     { Team: Team
       Rank: int
-      /// Σ weight × criterion average (unscored criteria count as 0).
+      /// Jury: Σ weight × criterion average (unscored criteria count as 0). Public: Σ points of the options given.
       Total: float
+      /// Jury: % of the maximum possible points. Public: % of the best team.
       Percent: float
+      /// Jury only.
       Criteria: CriterionAverage list
-      /// Jurors with at least one score for this team.
+      /// Public only: how often each option was given to the team.
+      Options: OptionCount list
+      /// Jurors (public: voters) with at least one vote for this team.
       JurorsVoted: int
-      /// Jurors who scored every criterion for this team.
+      /// Jurors who scored every criterion for this team (public: 0).
       JurorsComplete: int }
 
 type JurorTeamCell =
@@ -86,6 +92,7 @@ let calculate (teams: Team list) (criteria: Criterion list) (jurors: Juror list)
           Total = total
           Percent = if max > 0.0 then total / max * 100.0 else 0.0
           Criteria = averages
+          Options = []
           JurorsVoted = perJuror.Length
           JurorsComplete = perJuror |> List.filter (fun (_, n) -> n = criteria.Length) |> List.length }
 
@@ -110,6 +117,51 @@ let calculate (teams: Team list) (criteria: Criterion list) (jurors: Juror list)
       Ranking = ranking
       Cells = cells
       MissingVotes = cells |> List.sumBy (fun c -> c.Missing) }
+
+/// Public stage: points per team = Σ points of the options voters gave it; percent = % of the best team.
+/// MaxTotal is the best team's points (0 without votes).
+let calculatePublic (teams: Team list) (options: VoteOption list) (votes: PublicVote list) : Results =
+    let teamIds = teams |> List.map _.Id |> set
+    let optionsById = options |> List.map (fun o -> o.Id, o) |> Map.ofList
+
+    let votes =
+        votes |> List.filter (fun v -> teamIds.Contains v.TeamId && optionsById.ContainsKey v.OptionId)
+
+    let votesOf teamId = votes |> List.filter (fun v -> v.TeamId = teamId)
+
+    let pointsOf teamId =
+        votesOf teamId |> List.sumBy (fun v -> float optionsById[v.OptionId].Points)
+
+    let best =
+        match teams with
+        | [] -> 0.0
+        | _ -> teams |> List.map (fun t -> pointsOf t.Id) |> List.max
+
+    let ranking =
+        teams
+        |> List.map (fun team ->
+            let teamVotes = votesOf team.Id
+            let total = pointsOf team.Id
+
+            { Team = team
+              Rank = 0
+              Total = total
+              Percent = if best > 0.0 then total / best * 100.0 else 0.0
+              Criteria = []
+              Options =
+                options
+                |> List.map (fun o ->
+                    { OptionId = o.Id
+                      Count = teamVotes |> List.filter (fun v -> v.OptionId = o.Id) |> List.length })
+              JurorsVoted = teamVotes |> List.map _.VoterId |> List.distinct |> List.length
+              JurorsComplete = 0 })
+        |> rank (fun t -> t.Total)
+        |> List.map (fun (t, r) -> { t with Rank = r })
+
+    { MaxTotal = best
+      Ranking = ranking
+      Cells = []
+      MissingVotes = 0 }
 
 /// A team's place in a stage's ranking, which may combine the results of earlier stages.
 type Standing =

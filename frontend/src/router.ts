@@ -21,6 +21,12 @@ export const router = createRouter({
       component: () => import('./views/admin/PresentationView.vue'),
       props: true,
     },
+    // Issuing public voting codes (role juryvote-publicvotingaccesscodeissuer), English.
+    { path: '/issue', component: () => import('./views/issue/IssueList.vue') },
+    { path: '/issue/:id', component: () => import('./views/issue/IssueScreen.vue'), props: true },
+    // Public voting for visitors, German. /v/<code> redeems a scanned code, then shows /v.
+    { path: '/v/:code', component: () => import('./views/public/VoterView.vue'), props: true },
+    { path: '/v', component: () => import('./views/public/VoterView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

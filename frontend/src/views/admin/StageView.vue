@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, ref, watch, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, errorMessage } from '../../api'
 import { fmt, fmtDate, fmtPercent } from '../../format'
-import type { Advancement, CriterionInput, Results, Stage } from '../../types'
+import type { Advancement, CriterionInput, Results, Stage, StageKind, VoteOptionInput } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
 import EntityIcon from '../../components/EntityIcon.vue'
 import NameTag from '../../components/NameTag.vue'
@@ -26,6 +26,7 @@ const base = computed(() => `/api/admin/stages/${props.id}`)
 
 function syncEditors(s: Stage, force: boolean) {
   if (force || !criteriaDirty.value) criteria.value = s.criteria.map((x) => ({ ...x }))
+  if (force || !optionsDirty.value) options.value = s.options.map((x) => ({ ...x }))
   if (force || !settingsDirty.value) settings.value = settingsOf(s)
   if (force || !teamsDirty.value) teamSelection.value = s.teams.map((t) => t.id)
   const names: Record<number, string> = {}
@@ -132,9 +133,24 @@ const criteriaDirty = computed(
   () => JSON.stringify(criteria.value) !== JSON.stringify(results.value?.stage.criteria ?? []),
 )
 
+// ---- Public stage: vote options
+const isPublic = computed(() => results.value?.stage.kind === 'public')
+/** Set by the admin layout: the admin also has the issuer role. */
+const isIssuer = inject<Ref<boolean>>('isIssuer', ref(false))
+const options = ref<VoteOptionInput[]>([])
+const optionsDirty = computed(
+  () => JSON.stringify(options.value) !== JSON.stringify(results.value?.stage.options ?? []),
+)
+const addOption = () => options.value.push({ id: null, name: '', points: 1, count: 1 })
+const saveOptions = () => run(() => api.put(`${base.value}/options`, { options: options.value }), 'Vote options saved.')
+const optionCount = (t: Results['ranking'][number], optionId: number) =>
+  t.options.find((o) => o.optionId === optionId)?.count ?? 0
+
 // ---- Settings (name, rule, closing time, weights)
 interface SettingsForm {
   name: string
+  kind: StageKind
+  publicResults: boolean
   rule: Advancement['rule']
   value: number | null
   closing: 'manual' | 'time'
@@ -166,6 +182,8 @@ function settingsOf(s: Stage): SettingsForm {
   for (const w of s.weights) weights[w.stageId] = w.weight
   return {
     name: s.name,
+    kind: s.kind,
+    publicResults: s.publicResults,
     rule: s.advancement.rule,
     value: s.advancement.value,
     closing: s.closesAt ? 'time' : 'manual',
@@ -196,6 +214,8 @@ function saveSettings() {
     () =>
       api.put(`${base.value}/settings`, {
         name: f.name,
+        kind: f.kind,
+        publicResults: f.publicResults,
         // Fixed once the stage is running: send it back unchanged (the input only has minute precision).
         closesAt: !closingEditable.value
           ? s.closesAt
@@ -305,7 +325,20 @@ function exportCsv() {
   if (!r) return
   const c = r.stage
   const quote = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const rows: unknown[][] = [
+  const rows: unknown[][] = c.kind === 'public'
+    ? [
+        ['Rank', 'Team', 'Subtitle', 'Points', 'Percent of best', ...c.options.map((o) => `${o.name} (${o.points} P.)`), 'Voters'],
+        ...r.ranking.map((t) => [
+          t.rank,
+          t.title,
+          t.subtitle,
+          t.total,
+          t.percent.toFixed(1),
+          ...c.options.map((o) => optionCount(t, o.id)),
+          t.jurorsVoted,
+        ]),
+      ]
+    : [
     ['Rank', 'Team', 'Subtitle', 'Total', 'Percent', ...c.criteria.map((x) => `Avg ${x.name} (×${x.weight})`)],
     ...r.ranking.map((t) => [
       t.rank,
@@ -325,7 +358,7 @@ function exportCsv() {
         cell(j.id, t.id)?.weightedSum ?? '',
       ]),
     ),
-  ]
+      ]
   const csv = rows.map((row) => row.map(quote).join(',')).join('\r\n')
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }))
@@ -379,6 +412,9 @@ function exportCsv() {
       </div>
       <div class="actions">
         <PollTimer v-if="isCurrent" :interval-ms="5000" :action="load" />
+        <RouterLink v-if="isPublic && isCurrent && isIssuer" class="button" :to="`/issue/${stage.id}`">
+          Issue codes
+        </RouterLink>
         <button type="button" @click="exportCsv">Export CSV</button>
         <RouterLink
           v-if="stage.status === 'closed'"
@@ -395,7 +431,8 @@ function exportCsv() {
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="notice" class="notice">{{ notice }}</p>
     <p v-if="stage.status === 'planned'" class="muted">
-      This stage opens when the previous one closes. Its teams are the ones that advance; criteria can be prepared now.
+      This stage opens when the previous one closes. Its teams are the ones that advance;
+      {{ isPublic ? 'vote options' : 'criteria' }} can be prepared now.
     </p>
 
     <section v-if="isCurrent && stage.teams.length" class="card">
@@ -414,10 +451,27 @@ function exportCsv() {
           <NameTag kind="team" :name="t.title" />
         </button>
       </div>
-      <p class="muted small">Jury devices jump to the marked team. Click it again to clear the mark.</p>
+      <p class="muted small">
+        {{ isPublic ? 'Voters’ phones highlight the marked team and scroll to it.' : 'Jury devices jump to the marked team.' }}
+        Click it again to clear the mark.
+      </p>
     </section>
 
-    <div class="stats">
+    <div v-if="isPublic" class="stats">
+      <div class="card stat">
+        <span class="muted">Voters</span><strong>{{ stage.voterCount }}</strong>
+      </div>
+      <div class="card stat">
+        <span class="muted"><EntityIcon kind="team" /> Teams</span><strong>{{ stage.teams.length }}</strong>
+      </div>
+      <div class="card stat">
+        <span class="muted">Voters who voted</span><strong>{{ results.votersVoted }}</strong>
+      </div>
+      <div class="card stat">
+        <span class="muted">Best team</span><strong>{{ fmt(results.maxTotal) }} P.</strong>
+      </div>
+    </div>
+    <div v-else class="stats">
       <div class="card stat">
         <span class="muted"><EntityIcon kind="juror" /> Jury members</span><strong>{{ stage.jurors.length }}</strong>
       </div>
@@ -445,10 +499,18 @@ function exportCsv() {
               </th>
               <th class="num">Points</th>
               <th class="num">%</th>
-              <th v-for="c in stage.criteria" :key="c.id" class="num" :title="c.name">
-                {{ c.name }} <span class="muted">×{{ fmt(c.weight) }}</span>
-              </th>
-              <th class="num">Jury complete</th>
+              <template v-if="isPublic">
+                <th v-for="o in stage.options" :key="o.id" class="num" :title="`${o.name}: ${o.points} points`">
+                  {{ o.name }} <span class="muted">{{ o.points }} P.</span>
+                </th>
+                <th class="num">Voters</th>
+              </template>
+              <template v-else>
+                <th v-for="c in stage.criteria" :key="c.id" class="num" :title="c.name">
+                  {{ c.name }} <span class="muted">×{{ fmt(c.weight) }}</span>
+                </th>
+                <th class="num">Jury complete</th>
+              </template>
               <th v-if="!stage.isLast" class="next">
                 {{ stage.status === 'closed' ? 'Advanced' : 'Advances' }}
               </th>
@@ -476,12 +538,18 @@ function exportCsv() {
                 <strong v-if="!isCombined">{{ fmt(t.total) }}</strong><template v-else>{{ fmt(t.total) }}</template>
               </td>
               <td class="num">{{ fmtPercent(t.percent) }}</td>
-              <td v-for="a in t.criteria" :key="a.criterionId" class="num">
-                {{ fmt(a.average) }}
-              </td>
-              <td class="num" :class="{ missing: t.jurorsComplete < stage.jurors.length }">
-                {{ t.jurorsComplete }} / {{ stage.jurors.length }}
-              </td>
+              <template v-if="isPublic">
+                <td v-for="o in stage.options" :key="o.id" class="num">{{ optionCount(t, o.id) }}</td>
+                <td class="num">{{ t.jurorsVoted }}</td>
+              </template>
+              <template v-else>
+                <td v-for="a in t.criteria" :key="a.criterionId" class="num">
+                  {{ fmt(a.average) }}
+                </td>
+                <td class="num" :class="{ missing: t.jurorsComplete < stage.jurors.length }">
+                  {{ t.jurorsComplete }} / {{ stage.jurors.length }}
+                </td>
+              </template>
               <td v-if="!stage.isLast" class="next">
                 <span v-if="t.advances" class="badge open">✓ <template v-if="t.tied">tie</template></span>
                 <span v-else class="muted">–</span>
@@ -491,7 +559,12 @@ function exportCsv() {
         </table>
       </div>
       <p class="muted small">
-        Points = Σ weight × average score per criterion (averaged over the jury members who scored it).
+        <template v-if="isPublic">
+          Points = Σ points of the options voters gave the team; % = share of the best team’s points.
+        </template>
+        <template v-else>
+          Points = Σ weight × average score per criterion (averaged over the jury members who scored it).
+        </template>
         <template v-if="isCombined">
           Overall =
           {{
@@ -500,7 +573,7 @@ function exportCsv() {
               .map((w) => `${fmt(w.weight)} % ${stageName(w.stageId)}`)
               .join(' + ')
           }}
-          (each in % of its maximum); the ranking follows Overall.
+          (jury stages in % of their maximum, public stages in % of their best team); the ranking follows Overall.
         </template>
         <template v-if="!stage.isLast && stage.status !== 'closed'">
           “Advances” previews the rule ({{ ruleText }}) if the stage closed now; teams tied at the cut-off all advance.
@@ -508,7 +581,7 @@ function exportCsv() {
       </p>
     </section>
 
-    <section class="card">
+    <section v-if="!isPublic" class="card">
       <h2>Votes per jury member</h2>
       <p v-if="!stage.jurors.length" class="muted">No jury members yet.</p>
       <div v-else class="scroll">
@@ -547,7 +620,7 @@ function exportCsv() {
       </div>
     </section>
 
-    <section v-if="stage.teams.length && stage.jurors.length" class="card">
+    <section v-if="!isPublic && stage.teams.length && stage.jurors.length" class="card">
       <div class="row">
         <h2>Details</h2>
         <EntityIcon kind="team" class="select-icon" />
@@ -595,7 +668,7 @@ function exportCsv() {
       </div>
     </section>
 
-    <section class="card">
+    <section v-if="!isPublic" class="card">
       <h2>
         <EntityIcon kind="juror" /> Jury
         <span class="muted">({{ stage.jurors.length }})</span>
@@ -640,7 +713,7 @@ function exportCsv() {
     <section v-if="teamsEditable" class="card">
       <h2><EntityIcon kind="team" /> Teams of this stage</h2>
       <p class="muted">
-        The rule selected these teams from the previous stage. Until the first jury member joins you can add a team
+        The rule selected these teams from the previous stage. Until the first {{ isPublic ? 'voter' : 'jury member' }} joins you can add a team
         (e.g. a wildcard) or remove one (e.g. it withdrew).
       </p>
       <ul class="team-picks">
@@ -661,7 +734,60 @@ function exportCsv() {
       <p class="muted small">Changes are saved right away. A stage keeps at least one team.</p>
     </section>
 
-    <section class="card">
+    <section v-if="isPublic" class="card">
+      <h2>
+        Vote options <span class="muted">({{ stage.options.length }})</span>
+      </h2>
+      <p class="muted">
+        Each voter can give each option to up to “Teams” teams; a team gets at most one option per voter.
+        <template v-if="editable && stage.structureLocked">
+          Voters have joined: names can still change, points, counts and the set of options can’t.
+        </template>
+      </p>
+      <div class="vote-options">
+        <div class="vote-option head" aria-hidden="true">
+          <span>Name</span><span>Points</span><span>Teams</span><span></span>
+        </div>
+        <div v-for="(o, i) in options" :key="o.id ?? `new-${i}`" class="vote-option">
+          <input v-if="editable" v-model="o.name" placeholder="Name (e.g. Favorit)" maxlength="50" aria-label="Name" />
+          <strong v-else>{{ o.name }}</strong>
+          <input
+            v-if="structureEditable"
+            v-model.number="o.points"
+            type="number"
+            min="1"
+            max="100"
+            step="1"
+            aria-label="Points"
+          />
+          <span v-else class="value">{{ o.points }}</span>
+          <input
+            v-if="structureEditable"
+            v-model.number="o.count"
+            type="number"
+            min="1"
+            max="100"
+            step="1"
+            aria-label="Teams per voter"
+          />
+          <span v-else class="value">{{ o.count }}</span>
+          <span v-if="structureEditable" class="row-actions">
+            <button type="button" title="Move up" :disabled="i === 0" @click="move(options, i, -1)">↑</button>
+            <button type="button" title="Move down" :disabled="i === options.length - 1" @click="move(options, i, 1)">
+              ↓
+            </button>
+            <button type="button" title="Remove" :disabled="options.length < 2" @click="options.splice(i, 1)">✕</button>
+          </span>
+          <span v-else></span>
+        </div>
+      </div>
+      <div v-if="editable" class="row">
+        <button v-if="structureEditable && options.length < 10" type="button" @click="addOption">+ Add option</button>
+        <button type="button" class="primary" :disabled="!optionsDirty" @click="saveOptions">Save options</button>
+      </div>
+    </section>
+
+    <section v-else class="card">
       <h2>
         Criteria <span class="muted">({{ stage.criteria.length }})</span>
       </h2>
@@ -722,6 +848,21 @@ function exportCsv() {
           Name
           <input v-model="settings.name" maxlength="100" required />
         </label>
+        <label>
+          Kind
+          <select v-if="!stage.structureLocked" v-model="settings.kind">
+            <option value="jury">Jury vote</option>
+            <option value="public">Public voting</option>
+          </select>
+          <span v-else class="value">
+            {{ stage.kind === 'public' ? 'Public voting' : 'Jury vote' }}
+            <span class="muted small">(fixed since {{ isPublic ? 'voters' : 'jury members' }} have joined)</span>
+          </span>
+        </label>
+        <label v-if="settings.kind === 'public'" class="check">
+          <input v-model="settings.publicResults" type="checkbox" />
+          Show the result to voters after closing (otherwise they see “Danke für deine Stimmen”)
+        </label>
         <label v-if="!stage.isLast">
           Who advances
           <span class="inline">
@@ -755,7 +896,7 @@ function exportCsv() {
           </template>
           <span v-else class="value">
             {{ stage.closesAt ? fmtDate(stage.closesAt) : 'Manually' }}
-            <span class="muted small">(fixed since jury members have joined)</span>
+            <span class="muted small">(fixed since {{ isPublic ? 'voters' : 'jury members' }} have joined)</span>
           </span>
         </label>
         <fieldset v-if="stage.earlierStages.length" class="weights">
@@ -916,6 +1057,26 @@ th.next,
 td.next {
   text-align: center;
   white-space: nowrap;
+}
+.vote-options {
+  display: grid;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+.vote-option {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) 6rem 6rem auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+.vote-option.head {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.settings > label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 .team-picks {
   list-style: none;

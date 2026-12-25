@@ -54,8 +54,9 @@ let tests =
                   let! badRule = env.Contests.Create("X", [], [ { juryStage "J" [] with Advancement = TopN 0 } ])
                   Expect.isTrue (expectError badRule |> isInvalid) "top 0"
 
-                  let! publicStage = env.Contests.Create("X", [], [ { juryStage "J" [] with Kind = Public } ])
-                  Expect.isTrue (expectError publicStage |> isInvalid) "public voting not available yet"
+                  let badOption: VoteOptionInput = { Id = None; Name = "Favorit"; Points = 0; Count = 3 }
+                  let! zeroPoints = env.Contests.Create("X", [], [ { publicStage "P" with Options = [ badOption ] } ])
+                  Expect.isTrue (expectError zeroPoints |> isInvalid) "an option needs at least 1 point"
               })
 
           testEnv "lists open contests before ended ones, with their current stage" (fun env ->

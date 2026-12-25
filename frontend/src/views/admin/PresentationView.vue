@@ -131,7 +131,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <p v-if="showScore" class="score">
             <template v-if="presentation.isCombined">{{ fmtPercent(slide.percent) }} <span>overall</span></template>
             <template v-else>
-              {{ fmt(slide.total) }} <span>/ {{ fmt(presentation.maxTotal) }} points · {{ fmtPercent(slide.percent) }}</span>
+              <template v-if="presentation.kind === 'public'">{{ fmt(slide.total) }} <span>points</span></template>
+              <template v-else>
+                {{ fmt(slide.total) }} <span>/ {{ fmt(presentation.maxTotal) }} points · {{ fmtPercent(slide.percent) }}</span>
+              </template>
             </template>
           </p>
         </div>

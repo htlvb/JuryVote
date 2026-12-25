@@ -15,6 +15,14 @@ type Criterion =
       MinScore: int
       MaxScore: int }
 
+/// What a voter can give a team in a public stage, e.g. "Favorit": 1 point, to up to 3 teams.
+type VoteOption =
+    { Id: int64
+      Name: string
+      Points: int
+      /// How many teams a voter can give this option.
+      Count: int }
+
 type Contest =
     { Id: int64
       Name: string
@@ -57,7 +65,9 @@ type Stage =
       OpenedAt: DateTimeOffset option
       ClosedAt: DateTimeOffset option
       CurrentTeamId: int64 option
-      /// At least one juror has joined the stage.
+      /// Public stage: voters see the result after closing.
+      PublicResults: bool
+      /// At least one juror (jury stage) or voter (public stage) has joined.
       HasParticipants: bool }
 
     member s.Status =
@@ -90,10 +100,23 @@ type Vote =
       CriterionId: int64
       Score: int }
 
+/// An anonymous visitor of a public stage.
+type Voter =
+    { Id: int64
+      StageId: int64
+      CreatedAt: DateTimeOffset }
+
+/// One option given to one team. A voter gives each team at most one option.
+type PublicVote =
+    { VoterId: int64
+      TeamId: int64
+      OptionId: int64 }
+
 /// A stage as listed on its contest's page.
 type StageOverview =
     { Stage: Stage
       TeamCount: int
+      /// Jurors (jury stage) or voters (public stage).
       JurorCount: int }
 
 /// A contest with all its teams (pitch order) and its stages (in order).
@@ -117,6 +140,9 @@ type StageDetails =
       Teams: Team list
       Criteria: Criterion list
       Jurors: Juror list
+      /// Public stage: vote options (display order).
+      Options: VoteOption list
+      VoterCount: int
       /// Empty: only the stage itself counts.
       Weights: StageWeight list
       /// The stages before this one, in order.
@@ -154,7 +180,8 @@ type ContestSummary =
       /// The open stage, or the last one once the contest has ended.
       CurrentStageId: int64 option
       CurrentStageName: string option
-      /// Jurors of the current stage.
+      CurrentStageKind: StageKind option
+      /// Jurors or voters of the current stage.
       JurorCount: int }
 
 /// Input for creating or updating a team. Id = None means a new team.
@@ -172,6 +199,13 @@ type CriterionInput =
       MinScore: int
       MaxScore: int }
 
+/// Input for creating or updating a vote option. Id = None means a new option.
+type VoteOptionInput =
+    { Id: int64 option
+      Name: string
+      Points: int
+      Count: int }
+
 /// Input for creating a stage.
 type StageInput =
     { Name: string
@@ -179,12 +213,17 @@ type StageInput =
       ClosesAt: DateTimeOffset option
       Advancement: Advancement
       Criteria: CriterionInput list
+      Options: VoteOptionInput list
+      PublicResults: bool
       /// (1-based position of a stage of the same contest, weight in %); empty: only the stage itself counts.
       Weights: (int * float) list }
 
 /// Settings of an existing stage.
 type StageSettings =
     { Name: string
+      /// Can change until the stage is running.
+      Kind: StageKind
+      PublicResults: bool
       ClosesAt: DateTimeOffset option
       Advancement: Advancement
       /// Empty: only the stage itself counts.

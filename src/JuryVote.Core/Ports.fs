@@ -18,16 +18,19 @@ type IContestStore =
 
 type IStageStore =
     abstract Get: stageId: int64 -> Task<StageDetails option>
-    /// Open jury stages of open contests, for pairing devices.
-    abstract OpenJuryStages: unit -> Task<(Contest * Stage) list>
+    /// Current (open or running) stages of the kind in open contests, newest contest first.
+    abstract CurrentStages: kind: StageKind -> Task<(Contest * Stage) list>
     /// Replaces the criteria like IContestStore.SaveTeams.
     abstract SaveCriteria: stageId: int64 * criteria: CriterionInput list -> Task<unit>
+    /// Replaces the vote options like SaveCriteria.
+    abstract SaveOptions: stageId: int64 * options: VoteOptionInput list -> Task<unit>
     abstract SetCurrentTeam: stageId: int64 * teamId: int64 option -> Task<unit>
     /// Closes the stage. If a next stage exists it opens with `advancing` as its teams; otherwise the contest ends.
     abstract Close: stageId: int64 * advancing: int64 list * at: DateTimeOffset -> Task<unit>
     /// Appends a (not yet opened) stage to the contest.
     abstract Add: contestId: int64 * stage: StageInput -> Task<int64>
     abstract SaveSettings: stageId: int64 * settings: StageSettings -> Task<unit>
+    /// Closing also drops the stage's unredeemed access codes.
     /// Deletes the stage; later stages move up.
     abstract Delete: stageId: int64 -> Task<unit>
     /// Swaps the stage with the one at `position` in the same contest.
@@ -53,6 +56,29 @@ type IVoteStore =
     abstract ForJuror: jurorId: int64 -> Task<Vote list>
     abstract Save: vote: Vote * at: DateTimeOffset -> Task<unit>
 
+type IPublicVoteStore =
+    abstract GetVoter: voterId: int64 -> Task<Voter option>
+    abstract ForStage: stageId: int64 -> Task<PublicVote list>
+    abstract ForVoter: voterId: int64 -> Task<PublicVote list>
+    /// Gives the team the option (replacing the voter's earlier option for it), or removes the vote (None).
+    /// Atomic: false if the voter has already given the option to `maxCount` other teams.
+    abstract Set: voterId: int64 * teamId: int64 * optionId: int64 option * maxCount: int * at: DateTimeOffset -> Task<bool>
+
+/// The code a tile of an issuing screen currently shows.
+type IssuedSlot = { Slot: int; Code: string }
+
+type IAccessCodeStore =
+    /// Makes slots 0 … slots − 1 of the screen show one unredeemed code each, creating codes with `newCode` where
+    /// needed, and drops unredeemed codes of the screen's other slots. Returns the slots and how many of the
+    /// screen's codes have been redeemed.
+    abstract Sync:
+        stageId: int64 * screenId: string * slots: int * newCode: (unit -> string) * issuedBy: string * at: DateTimeOffset ->
+            Task<IssuedSlot list * int>
+    /// The stage of an unredeemed code.
+    abstract StageOf: code: string -> Task<int64 option>
+    /// Marks an unredeemed code as redeemed and creates its voter, in one transaction. None if it isn't unredeemed.
+    abstract Redeem: code: string * at: DateTimeOffset -> Task<int64 option>
+
 type PairingState =
     | NoPairing
     | Pending of code: string
@@ -74,4 +100,6 @@ type IPairingStore =
 
 type ICodeGenerator =
     abstract PairingCode: unit -> string
+    /// Long random code (≥ 128 bit, URL-safe) for public voting.
+    abstract AccessCode: unit -> string
     abstract DeviceId: unit -> string

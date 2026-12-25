@@ -28,6 +28,7 @@ type KeycloakSettings =
       ClientId: string
       ClientSecret: string
       AdminRole: string
+      IssuerRole: string
       RequireHttpsMetadata: bool }
 
     static member Read(config: IConfiguration) =
@@ -43,6 +44,11 @@ type KeycloakSettings =
           ClientId = required "ClientId"
           ClientSecret = required "ClientSecret"
           AdminRole = required "AdminRole"
+          IssuerRole =
+            match section["IssuerRole"] with
+            | null
+            | "" -> "juryvote-publicvotingaccesscodeissuer"
+            | role -> role
           RequireHttpsMetadata = section.GetValue("RequireHttpsMetadata", true) }
 
 /// Unsafe API requests must carry this header. Browsers don't send custom headers cross-site
@@ -85,6 +91,18 @@ let addAuth (services: IServiceCollection) (keycloak: KeycloakSettings) =
                 o.Cookie.SecurePolicy <- CookieSecurePolicy.SameAsRequest
                 o.Cookie.IsEssential <- true
                 o.ExpireTimeSpan <- TimeSpan.FromDays 1.0
+                o.SlidingExpiration <- false
+                apiStatusInsteadOfRedirect o
+        )
+        .AddCookie(
+            Schemes.Voter,
+            fun o ->
+                o.Cookie.Name <- "juryvote.voter"
+                o.Cookie.HttpOnly <- true
+                o.Cookie.SameSite <- SameSiteMode.Strict
+                o.Cookie.SecurePolicy <- CookieSecurePolicy.SameAsRequest
+                o.Cookie.IsEssential <- true
+                // The expiry is set per sign-in (closing time + 1 h, or 1 day).
                 o.SlidingExpiration <- false
                 apiStatusInsteadOfRedirect o
         )
@@ -149,6 +167,18 @@ let addAuth (services: IServiceCollection) (keycloak: KeycloakSettings) =
                 |> ignore
         )
         .AddPolicy(
+            Policies.Issuer,
+            fun p ->
+                p.AddAuthenticationSchemes(Schemes.Admin).RequireAuthenticatedUser().RequireClaim(ClaimNames.Role, keycloak.IssuerRole)
+                |> ignore
+        )
+        .AddPolicy(
+            Policies.Voter,
+            fun p ->
+                p.AddAuthenticationSchemes(Schemes.Voter).RequireAuthenticatedUser().RequireClaim(ClaimNames.VoterId)
+                |> ignore
+        )
+        .AddPolicy(
             Policies.Juror,
             fun p ->
                 p.AddAuthenticationSchemes(Schemes.Juror).RequireAuthenticatedUser().AddRequirements(ActiveJurorRequirement())
@@ -168,6 +198,8 @@ let addApp (services: IServiceCollection) (connectionString: string) =
     services.AddSingleton<IJurorSessionCheck>(jurorStore) |> ignore
     services.AddSingleton<IVoteStore>(VoteStore db) |> ignore
     services.AddSingleton<IPairingStore>(PairingStore db) |> ignore
+    services.AddSingleton<IPublicVoteStore>(PublicVoteStore db) |> ignore
+    services.AddSingleton<IAccessCodeStore>(AccessCodeStore db) |> ignore
     services.AddSingleton<ICodeGenerator>(Codes.RandomCodeGenerator()) |> ignore
     services.AddSingleton<TimeProvider>(TimeProvider.System) |> ignore
     services.AddSingleton<ContestService>() |> ignore
@@ -175,6 +207,7 @@ let addApp (services: IServiceCollection) (connectionString: string) =
     services.AddHostedService<StageCloser>() |> ignore
     services.AddSingleton<VotingService>() |> ignore
     services.AddSingleton<PairingService>() |> ignore
+    services.AddSingleton<PublicVotingService>() |> ignore
 
 /// Resolves a relative SQLite file path against the content root (not the current directory)
 /// and creates the database folder if needed.
@@ -197,7 +230,7 @@ let resolveSqlitePath (contentRoot: string) (connectionString: string) =
 /// Limits pairing code requests per client IP. Behind a reverse proxy this needs ForwardedHeaders:Enabled,
 /// otherwise all clients share the proxy's address. Jurors on the same venue Wi-Fi may share one public IP,
 /// so the limit must allow a whole jury opening the page at once.
-let addRateLimits (services: IServiceCollection) (pairingRequestsPerMinute: int) =
+let addRateLimits (services: IServiceCollection) (pairingRequestsPerMinute: int) (redeemRequestsPerMinute: int) =
     services.AddRateLimiter(fun o ->
         o.RejectionStatusCode <- StatusCodes.Status429TooManyRequests
 
@@ -207,8 +240,7 @@ let addRateLimits (services: IServiceCollection) (pairingRequestsPerMinute: int)
                     ctx.HttpContext.Response.WriteAsJsonAsync({| error = "Too many requests. Please wait a minute and try again." |}, ct)
                 ))
 
-        o.AddPolicy(
-            RateLimits.Pairing,
+        let perIp (permitsPerMinute: int) =
             Func<HttpContext, RateLimitPartition<string>>(fun ctx ->
                 let ip =
                     match ctx.Connection.RemoteIpAddress with
@@ -219,13 +251,15 @@ let addRateLimits (services: IServiceCollection) (pairingRequestsPerMinute: int)
                     ip,
                     fun _ ->
                         FixedWindowRateLimiterOptions(
-                            PermitLimit = pairingRequestsPerMinute,
+                            PermitLimit = permitsPerMinute,
                             Window = TimeSpan.FromMinutes 1.0,
                             QueueLimit = 0
                         )
                 ))
-        )
-        |> ignore)
+
+        o.AddPolicy(RateLimits.Pairing, perIp pairingRequestsPerMinute) |> ignore
+        // Many visitors may share the venue Wi-Fi's public IP, so this limit is generous.
+        o.AddPolicy(RateLimits.Redeem, perIp redeemRequestsPerMinute) |> ignore)
     |> ignore
 
 let requireCsrfHeader (ctx: HttpContext) (next: RequestDelegate) =
@@ -259,7 +293,10 @@ let main args =
     | path -> builder.Services.AddDataProtection().PersistKeysToFileSystem(IO.DirectoryInfo path) |> ignore
 
     addAuth builder.Services (KeycloakSettings.Read config)
-    addRateLimits builder.Services (config.GetValue("RateLimiting:PairingRequestsPerMinute", 30))
+    addRateLimits
+        builder.Services
+        (config.GetValue("RateLimiting:PairingRequestsPerMinute", 30))
+        (config.GetValue("RateLimiting:RedeemRequestsPerMinute", 300))
     builder.Services.AddControllers() |> ignore
 
     let app = builder.Build()

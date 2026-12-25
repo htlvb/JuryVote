@@ -199,8 +199,8 @@ let tests =
               task {
                   let! s = createContest env
                   let cid = s.Contest.Id
-                  let! b = env.Contests.AddStage(cid, "Semi")
-                  let! c = env.Contests.AddStage(cid, "Final")
+                  let! b = env.Contests.AddStage(cid, "Semi", Jury)
+                  let! c = env.Contests.AddStage(cid, "Final", Jury)
                   let b, c = expectOk b, expectOk c
                   let! moved = env.Contests.MoveStage(cid, c, -1)
                   expectOk moved
@@ -228,6 +228,8 @@ let tests =
 
                   let settings name closesAt weights : StageSettings =
                       { Name = name
+                        Kind = Jury
+                        PublicResults = false
                         ClosesAt = closesAt
                         Advancement = TopN 1
                         Weights = weights }
@@ -282,7 +284,7 @@ let tests =
                   let! _ =
                       env.Stages.SaveSettings(
                           semiId,
-                          { Name = "Semi"; ClosesAt = None; Advancement = TopN 1; Weights = [ w pre.Stage.Id 50.0; w semiId 50.0 ] }
+                          { Name = "Semi"; Kind = Jury; PublicResults = false; ClosesAt = None; Advancement = TopN 1; Weights = [ w pre.Stage.Id 50.0; w semiId 50.0 ] }
                       )
 
                   let! semi = reload env semiId
@@ -340,7 +342,7 @@ let tests =
                   let closesAt = env.Clock.GetUtcNow().AddHours 1.0
 
                   let! _ =
-                      env.Stages.SaveSettings(finalId, { Name = "Final"; ClosesAt = Some closesAt; Advancement = AllTeams; Weights = [] })
+                      env.Stages.SaveSettings(finalId, { Name = "Final"; Kind = Jury; PublicResults = false; ClosesAt = Some closesAt; Advancement = AllTeams; Weights = [] })
 
                   let! _ = env.Stages.Close s.Stage.Id
                   let! final = reload env finalId

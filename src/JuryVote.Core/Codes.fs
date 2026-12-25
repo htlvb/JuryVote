@@ -10,6 +10,10 @@ let Alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 [<Literal>]
 let PairingCodeLength = 8
 
+/// 64 URL-safe characters: 6 bit per character.
+[<Literal>]
+let AccessCodeAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
 /// After this, a code can't be redeemed or picked up any more (the device cookie has expired by then, too).
 let PairingCodeLifetime = TimeSpan.FromHours 24.0
 
@@ -27,3 +31,7 @@ type RandomCodeGenerator() =
 
         member _.DeviceId() =
             Convert.ToHexString(RandomNumberGenerator.GetBytes 16)
+
+        /// 22 URL-safe characters = 132 bit.
+        member _.AccessCode() =
+            RandomNumberGenerator.GetString(AccessCodeAlphabet.AsSpan(), 22)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, errorMessage } from '../../api'
 import { fmtDate } from '../../format'
@@ -7,6 +7,7 @@ import type { ContestSummary } from '../../types'
 import EntityIcon from '../../components/EntityIcon.vue'
 
 const router = useRouter()
+const isIssuer = inject<Ref<boolean>>('isIssuer', ref(false))
 const contests = ref<ContestSummary[]>([])
 const newName = ref('')
 const error = ref('')
@@ -76,12 +77,17 @@ onMounted(load)
     <div v-for="c in open" :key="c.id" class="card item">
       <RouterLink :to="`/admin/contests/${c.id}`" class="title">{{ c.name }}</RouterLink>
       <span class="muted">
-        <EntityIcon kind="team" /> {{ c.teamCount }} teams · <EntityIcon kind="juror" /> {{ c.jurorCount }} jurors · created
+        <EntityIcon kind="team" /> {{ c.teamCount }} teams ·
+        <template v-if="c.currentStageKind === 'public'">{{ c.jurorCount }} voters</template>
+        <template v-else><EntityIcon kind="juror" /> {{ c.jurorCount }} jurors</template> · created
         {{ fmtDate(c.createdAt) }}
       </span>
       <span class="actions">
         <RouterLink v-if="c.currentStageId" :to="`/admin/stages/${c.currentStageId}`">
           {{ c.stageCount > 1 ? `Stage: ${c.currentStageName}` : 'Results' }}
+        </RouterLink>
+        <RouterLink v-if="isIssuer && c.currentStageKind === 'public' && c.currentStageId" :to="`/issue/${c.currentStageId}`">
+          Issue codes
         </RouterLink>
         <button type="button" class="link" @click="duplicate(c)">Duplicate</button>
         <button type="button" class="link danger" @click="remove(c)">Delete</button>
