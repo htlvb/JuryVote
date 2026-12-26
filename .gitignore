@@ -8,6 +8,14 @@ data/
 *.db-wal
 # Built frontend (npm run build)
 src/JuryVote.Api/wwwroot/
+# E2E runtime state: admin session cookie (secret) and spawned-service logs
+tests/e2e/.auth/
+tests/e2e/.run/
+# Playwright artifacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
 .idea/
 .vs/
 *.user
