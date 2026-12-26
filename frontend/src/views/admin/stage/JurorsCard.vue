@@ -13,7 +13,7 @@ import SectionMessages from './SectionMessages.vue'
  * can be renamed and removed. Names are only shown here, not on their devices.
  */
 const { stage, base, load, isCurrent } = useStage()
-const { run, error, notice } = useSectionMessages()
+const { run, error, retry, notice, busy } = useSectionMessages()
 const connecting = ref(false)
 watch(isCurrent, (current) => {
   if (!current) connecting.value = false
@@ -32,10 +32,11 @@ watch(
 )
 
 async function rename(jurorId: number) {
-  if (await run(() => api.put(`${base.value}/jurors/${jurorId}/name`, { name: names.value[jurorId] }), 'Jurymitglied umbenannt.')) {
+  if (busy.value) return
+  await run(() => api.put(`${base.value}/jurors/${jurorId}/name`, { name: names.value[jurorId] }), 'Jurymitglied umbenannt.', () => {
     const j = stage.value?.jurors.find((x) => x.id === jurorId)
     if (j) names.value[jurorId] = j.name
-  }
+  })
 }
 
 function remove(jurorId: number, jurorName: string) {
@@ -57,7 +58,7 @@ function remove(jurorId: number, jurorName: string) {
     <p v-else-if="!stage.jurors.length && !connecting" class="muted">
       Noch keine Jurymitglieder.
       <template v-if="isCurrent">
-        Mit „Jurymitglied verbinden“ zeigst du einen QR-Code, den ein Jurymitglied mit dem Handy scannt.
+        „Jurymitglied verbinden“ zeigt einen QR-Code, den ein Jurymitglied mit dem Handy scannt.
       </template>
     </p>
     <ul class="jurors">
@@ -67,18 +68,18 @@ function remove(jurorId: number, jurorName: string) {
             <EntityIcon kind="juror" />
             <input v-model="names[j.id]" maxlength="100" :aria-label="`Name von ${j.name}`" />
           </span>
-          <button type="button" :disabled="names[j.id] === j.name" @click="rename(j.id)">Umbenennen</button>
-          <button type="button" class="danger" @click="remove(j.id, j.name)">Entfernen</button>
+          <button type="button" :disabled="names[j.id] === j.name || busy" @click="rename(j.id)">Umbenennen</button>
+          <button type="button" class="danger" :disabled="busy" @click="remove(j.id, j.name)">Entfernen</button>
         </template>
         <NameTag v-else kind="juror" :name="j.name" />
         <span class="muted small joined">beigetreten am {{ fmtDate(j.createdAt) }}</span>
       </li>
     </ul>
-    <SectionMessages :error="error" :notice="notice" />
+    <SectionMessages :error="error" :retry="retry" :notice="notice" />
     <!-- New jurors are appended to the list, so the QR code opens right below it. -->
     <!-- v-if: the link exists only while shown; hiding the QR code invalidates it. -->
     <div v-if="connecting && isCurrent" class="join-panel">
-      <p class="muted small">Scanne den QR-Code mit dem Gerät des Jurymitglieds.</p>
+      <p class="muted small">Den QR-Code mit dem Gerät des Jurymitglieds scannen.</p>
       <JoinLinkPanel
         :stage-id="stage.id"
         joined-notice="Jurymitglied verbunden. Der neue QR-Code verbindet das nächste."

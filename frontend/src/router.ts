@@ -4,7 +4,9 @@ import JuryView from './views/jury/JuryView.vue'
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', component: JuryView },
+    { path: '/', redirect: '/admin' },
+    // A juror's device after joining: the ballot of the current team.
+    { path: '/jury', component: JuryView },
     {
       path: '/admin',
       component: () => import('./views/admin/AdminLayout.vue'),
@@ -20,7 +22,7 @@ export const router = createRouter({
       component: () => import('./views/admin/PresentationView.vue'),
       props: true,
     },
-    // A device that opened /i/<token> (the QR code on a stage page) joins the stage: as a juror (then "/"), or on a
+    // A device that opened /i/<token> (the QR code on a stage page) joins the stage: as a juror (then /jury), or on a
     // public stage as a device that issues codes for a day (then /issue/<stage>). Admins issue codes, too.
     { path: '/i/:token', component: () => import('./views/JoinView.vue'), props: true },
     { path: '/issue/:id', component: () => import('./views/issue/IssueScreen.vue'), props: true },

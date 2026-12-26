@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, ApiError, errorMessage } from '../api'
 import logo from '../assets/logo.svg'
+import ErrorBar from '../components/ErrorBar.vue'
 
 /**
  * /i/<token>: the device scanned the QR code on a stage page. Joining sets the device's cookie and goes straight to
@@ -15,13 +16,13 @@ const error = ref('')
 /** The link is used up, expired or the stage has closed: trying again won't help. */
 const final = ref(false)
 
+/** A retry keeps the error shown until it is answered. */
 async function join() {
-  error.value = ''
   try {
     const { role, stageId } = await api.post<{ role: 'juror' | 'issuer'; stageId: number }>('/api/join', {
       token: props.token,
     })
-    await router.replace(role === 'juror' ? '/' : `/issue/${stageId}`)
+    await router.replace(role === 'juror' ? '/jury' : `/issue/${stageId}`)
   } catch (e) {
     error.value = errorMessage(e)
     final.value = e instanceof ApiError && (e.status === 400 || e.status === 404 || e.status === 409)
@@ -38,9 +39,8 @@ onMounted(join)
     </header>
     <main class="content">
       <template v-if="error">
-        <p class="error">{{ error }}</p>
-        <p class="muted">Lass dir einen neuen QR-Code zeigen und scanne ihn.</p>
-        <button v-if="!final" type="button" @click="join">Erneut versuchen</button>
+        <ErrorBar :message="error" :retry="final ? null : join" />
+        <p class="muted">Bitte einen neuen QR-Code zeigen lassen und scannen.</p>
       </template>
       <p v-else class="muted">Gerät wird verbunden …</p>
     </main>

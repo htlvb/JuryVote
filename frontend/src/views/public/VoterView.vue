@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, ApiError } from '../../api'
+import { api, ApiError, canRetry } from '../../api'
+import ErrorBar from '../../components/ErrorBar.vue'
+import { fmtPoints } from '../../format'
 import type { VoterBallot, VoterResult } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
 import QrCamera from '../../components/QrCamera.vue'
@@ -21,8 +23,8 @@ const result = ref<VoterResult | null>(null)
 const message = ref('')
 /** team id → option id */
 const votes = ref(new Map<number, number>())
-/** Teams whose last save failed: what the visitor wanted, and why it failed. */
-const failed = ref(new Map<number, { wanted: number | null; reason: string }>())
+/** Teams whose last save failed: what the visitor wanted, why it failed, and whether trying again can help. */
+const failed = ref(new Map<number, { wanted: number | null; reason: string; retryable: boolean }>())
 /**
  * All saves run one after another, so the server sees them in the order of the taps. Otherwise a removal on one team
  * could arrive after a new vote on another, and the server would refuse that vote as one too many.
@@ -33,7 +35,7 @@ const inFlight = new Map<number, number>()
 /** When a team was last tapped or a save of it finished: a poll started before that may be stale for it. */
 const touchedAt = new Map<number, number>()
 
-const connectionError = 'Keine Verbindung zum Server. Bitte versuche es erneut.'
+const connectionError = 'Keine Verbindung zum Server. Bitte erneut versuchen.'
 const usedCode = 'Dieser Code ist ungültig oder wurde bereits verwendet.'
 const notOurQr = 'Das ist kein QR-Code für diese Abstimmung.'
 const votingClosed = 'Die Abstimmung ist bereits beendet.'
@@ -46,8 +48,8 @@ const scanning = ref(false)
 
 function errorText(e: unknown) {
   if (!(e instanceof ApiError) || e.status === 0) return connectionError
-  if (e.status === 429) return 'Zu viele Versuche. Bitte warte eine Minute und versuche es dann erneut.'
-  return 'Etwas ist schiefgelaufen. Bitte versuche es erneut.'
+  if (e.status === 429) return 'Zu viele Versuche. Bitte in einer Minute erneut versuchen.'
+  return 'Etwas ist schiefgelaufen. Bitte erneut versuchen.'
 }
 
 async function redeem(code: string) {
@@ -202,8 +204,8 @@ function vote(teamId: number, optionId: number) {
       const reason =
         e instanceof ApiError && e.status === 409
           ? 'Nicht gespeichert: keine Stimmen dieser Art mehr übrig, oder die Abstimmung ist beendet.'
-          : 'Nicht gespeichert – bitte nochmal tippen.'
-      failed.value = new Map(failed.value).set(teamId, { wanted: next, reason })
+          : 'Nicht gespeichert.'
+      failed.value = new Map(failed.value).set(teamId, { wanted: next, reason, retryable: canRetry(e) })
     } finally {
       inFlight.set(teamId, (inFlight.get(teamId) ?? 1) - 1)
       touchedAt.set(teamId, Date.now())
@@ -216,7 +218,25 @@ function vote(teamId: number, optionId: number) {
   })
 }
 
-const pointsLabel = (n: number) => (n === 1 ? '1 Punkt' : `${n} Punkte`)
+/** Saves what the visitor wanted for a team again: the tap was taken back, so tap towards it once more. */
+function retryVote(teamId: number) {
+  const f = failed.value.get(teamId)
+  if (!f) return
+  const current = votes.value.get(teamId)
+  if (f.wanted === null && current !== undefined) vote(teamId, current) // tapping the selected option removes it
+  else if (f.wanted !== null && current !== f.wanted) vote(teamId, f.wanted)
+  else {
+    // The server already has it (a poll brought it in): nothing to send.
+    const rest = new Map(failed.value)
+    rest.delete(teamId)
+    failed.value = rest
+  }
+  return queue
+}
+
+/** Retries the redeeming of the scanned code, or the ballot's load. */
+const retryStart = () => (currentCode.value ? redeem(currentCode.value) : load())
+
 
 // ---- Closing time ----------------------------------------------------------------------------
 
@@ -265,20 +285,12 @@ onBeforeUnmount(() => clearInterval(clock))
     <div v-if="mode === 'loading'" class="center muted">Einen Moment …</div>
 
     <div v-else-if="mode === 'error' || mode === 'noSession'" class="center stack">
-      <p v-if="mode === 'error'" class="error">{{ message }}</p>
-      <p v-else>Bitte scanne einen QR-Code, um abzustimmen.</p>
-      <button
-        v-if="mode === 'error' && !final.includes(message)"
-        type="button"
-        class="primary"
-        @click="currentCode ? redeem(currentCode) : load()"
-      >
-        Erneut versuchen
-      </button>
+      <ErrorBar v-if="mode === 'error'" class="wide" :message="message" :retry="final.includes(message) ? null : retryStart" />
+      <p v-else>Zum Abstimmen bitte einen QR-Code scannen.</p>
       <!-- E.g. two visitors scanned the same tile: the slower one scans the tile's new code. -->
-      <template v-else-if="mode === 'noSession' || message === usedCode || message === notOurQr">
+      <template v-if="mode === 'noSession' || message === usedCode || message === notOurQr">
         <div v-if="scanning" class="scan">
-          <QrCamera hint="Scanne den QR-Code mit der Kamera-App deines Handys." @scan="onScan" />
+          <QrCamera hint="Den QR-Code mit der Kamera-App des Handys scannen." @scan="onScan" />
           <button type="button" @click="scanning = false">Abbrechen</button>
         </div>
         <button v-else type="button" class="primary" @click="scanning = true">Neuen QR-Code scannen</button>
@@ -321,13 +333,18 @@ onBeforeUnmount(() => clearInterval(clock))
               :disabled="votes.get(t.id) !== o.id && left(o.id, o.count) <= 0"
               @click="vote(t.id, o.id)"
             >
-              {{ o.name }} · {{ pointsLabel(o.points) }}
+              {{ o.name }} · {{ fmtPoints(o.points) }}
             </button>
           </div>
-          <p v-if="failed.get(t.id)" class="error small">{{ failed.get(t.id)?.reason }}</p>
+          <ErrorBar
+            v-if="failed.get(t.id)"
+            class="vote-error"
+            :message="failed.get(t.id)!.reason"
+            :retry="failed.get(t.id)!.retryable ? () => retryVote(t.id) : null"
+          />
         </li>
       </ol>
-      <p class="muted hint">Deine Stimmen werden sofort gespeichert. Du kannst sie bis zum Ende der Abstimmung ändern.</p>
+      <p class="muted hint">Die Stimmen werden sofort gespeichert und können bis zum Ende der Abstimmung geändert werden.</p>
     </template>
 
     <template v-else-if="mode === 'result'">
@@ -341,13 +358,13 @@ onBeforeUnmount(() => clearInterval(clock))
               <strong>{{ r.title }}</strong>
               <span v-if="r.subtitle" class="muted small">{{ r.subtitle }}</span>
             </span>
-            <span class="points">{{ pointsLabel(r.points) }}</span>
+            <span class="points">{{ fmtPoints(r.points) }}</span>
           </li>
         </ol>
-        <p class="thanks">Danke für deine Stimmen!</p>
+        <p class="thanks">Danke fürs Abstimmen!</p>
       </section>
       <div v-else class="center stack">
-        <p class="thanks">Danke für deine Stimmen!</p>
+        <p class="thanks">Danke fürs Abstimmen!</p>
         <p class="muted">Die Abstimmung ist beendet.</p>
       </div>
     </template>
@@ -395,6 +412,14 @@ onBeforeUnmount(() => clearInterval(clock))
 .what .sub {
   opacity: 0.8;
   font-size: 0.9rem;
+}
+/* Error bars: the full width of the column, left-aligned. */
+.error-bar.wide {
+  width: min(28rem, 100%);
+  text-align: start;
+}
+.error-bar.vote-error {
+  margin: 0.6rem 0 0;
 }
 .center {
   flex: 1;

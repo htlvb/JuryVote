@@ -1,14 +1,21 @@
 import { computed, inject, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, errorMessage } from '../../../api'
-import { fmt } from '../../../format'
+import { api, canRetry, errorMessage } from '../../../api'
+import { fmt, fmtPoints } from '../../../format'
 import type { Results } from '../../../types'
 
-/** Where an action's outcome is shown. */
+/**
+ * Where an action's outcome is shown: its error with the retry (if trying again can help), or its notice. `busy` is
+ * true while an action runs, until the results are reloaded: its save buttons stay disabled until then.
+ */
 export interface Messages {
   error: Ref<string>
+  retry: Ref<(() => Promise<boolean>) | null>
   notice: Ref<string>
+  busy: Ref<boolean>
 }
+
+export const newMessages = (): Messages => ({ error: ref(''), retry: ref(null), notice: ref(''), busy: ref(false) })
 
 /**
  * State of the stage page, shared by the page, the kind components (JuryStage, PublicStage) and their sections:
@@ -17,8 +24,9 @@ export interface Messages {
 export function createStageContext(id: Ref<string>) {
   const router = useRouter()
   const results = ref<Results | null>(null)
-  const error = ref('')
-  const notice = ref('')
+  /** The page's messages, below the header; `error` is also a failed first load. */
+  const page = newMessages()
+  const { error, notice } = page
   const base = computed(() => `/api/admin/stages/${id.value}`)
   const stage = computed(() => results.value?.stage)
 
@@ -38,21 +46,35 @@ export function createStageContext(id: Ref<string>) {
   }
 
   /**
-   * Runs an admin action, shows its outcome and reloads. True if the action succeeded. The outcome goes to `messages`
-   * (a section's own, see useSectionMessages), by default to the page's below the header.
+   * Runs an admin action, shows its outcome and reloads. True if the action succeeded; then `onSuccess` runs, also
+   * after a successful retry. The outcome goes to `messages` (a section's own, see useSectionMessages), by default to
+   * the page's below the header. A failure stays shown while it is retried.
    */
-  async function run(action: () => Promise<unknown>, success: string, messages: Messages = { error, notice }) {
-    messages.error.value = ''
+  async function run(
+    action: () => Promise<unknown>,
+    success: string,
+    messages: Messages = page,
+    onSuccess?: () => void,
+  ): Promise<boolean> {
     messages.notice.value = ''
+    messages.busy.value = true
     try {
-      await action()
-    } catch (e) {
-      messages.error.value = errorMessage(e)
-      return false
+      try {
+        await action()
+      } catch (e) {
+        messages.error.value = errorMessage(e)
+        messages.retry.value = canRetry(e) ? () => run(action, success, messages, onSuccess) : null
+        return false
+      }
+      messages.error.value = ''
+      messages.retry.value = null
+      messages.notice.value = success
+      await load().catch(() => {})
+      onSuccess?.()
+      return true
+    } finally {
+      messages.busy.value = false
     }
-    messages.notice.value = success
-    await load().catch(() => {})
-    return true
   }
 
   async function closeStage() {
@@ -62,24 +84,45 @@ export function createStageContext(id: Ref<string>) {
       ? 'Diese Phase abschließen und den Wettbewerb beenden? Niemand kann mehr bewerten oder abstimmen, und der Wettbewerb wird archiviert. Das lässt sich nicht rückgängig machen.'
       : 'Diese Phase abschließen? Bewerten und Abstimmen enden, und die nächste Phase beginnt jetzt mit den Teams, die weiterkommen. Das lässt sich nicht rückgängig machen.'
     if (!confirm(message)) return
-    error.value = ''
+    await close()
+  }
+
+  /** Closes the stage (a retry doesn't ask again), then continues with the stage that just opened. */
+  async function close(): Promise<boolean> {
+    const s = stage.value
+    if (!s) return false
+    notice.value = ''
     try {
       await api.post(`${base.value}/close`)
+    } catch (e) {
+      error.value = errorMessage(e)
+      page.retry.value = canRetry(e) ? close : null
+      return false
+    }
+    error.value = ''
+    page.retry.value = null
+    try {
       if (s.isLast) await load()
       else {
-        // Continue with the stage that just opened.
         const contest = await api.get<{ stages: { id: number; position: number }[] }>(`/api/admin/contests/${s.contestId}`)
         const next = contest.stages.find((x) => x.position === s.position + 1)
         if (next) await router.push(`/admin/stages/${next.id}`)
         else await load()
       }
-    } catch (e) {
-      error.value = errorMessage(e)
+    } catch {
+      // Closed, but the page couldn't follow: reload this one (it shows the stage as closed), or let the poll do it.
+      await load().catch(() => {})
     }
+    return true
   }
 
   /** The contest's current stage (open or running): takes jury members or voters, can be closed. */
   const isCurrent = computed(() => stage.value?.status === 'open' || stage.value?.status === 'running')
+  /**
+   * Someone has joined (running: a juror or voter) or the stage is over: there are scores or votes, a ranking and a
+   * team pitching. Before that (planned, open) the page shows only what is set up.
+   */
+  const scoring = computed(() => stage.value?.status === 'running' || stage.value?.status === 'closed')
   /** Settings, criteria and vote options can be prepared before the stage opens and adjusted while it runs. */
   const editable = computed(() => !!stage.value && stage.value.status !== 'closed')
   /** Criteria, score ranges and vote options are fixed once someone scores or votes. */
@@ -102,7 +145,7 @@ export function createStageContext(id: Ref<string>) {
     return {
       all: 'alle Teams',
       top: `die besten ${a.value}`,
-      minPoints: `mindestens ${fmt(a.value)} Punkte`,
+      minPoints: `mindestens ${fmtPoints(a.value)}`,
       minPercent: `mindestens ${fmt(a.value)} %`,
     }[a.rule]
   })
@@ -125,12 +168,14 @@ export function createStageContext(id: Ref<string>) {
     results,
     stage,
     error,
+    retry: page.retry,
     notice,
     base,
     load,
     run,
     closeStage,
     isCurrent,
+    scoring,
     editable,
     structureEditable,
     isCombined,
@@ -161,10 +206,10 @@ export function useStage() {
  */
 export function useSectionMessages() {
   const ctx = useStage()
-  const messages: Messages = { error: ref(''), notice: ref('') }
+  const messages = newMessages()
   return {
     ...messages,
-    run: (action: () => Promise<unknown>, success: string) => ctx.run(action, success, messages),
+    run: (action: () => Promise<unknown>, success: string, onSuccess?: () => void) => ctx.run(action, success, messages, onSuccess),
   }
 }
 

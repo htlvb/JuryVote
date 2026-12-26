@@ -246,7 +246,7 @@ let addRateLimits (services: IServiceCollection) (redeemRequestsPerMinute: int) 
         o.OnRejected <-
             Func<OnRejectedContext, CancellationToken, ValueTask>(fun ctx ct ->
                 ValueTask(
-                    ctx.HttpContext.Response.WriteAsJsonAsync({| error = "Zu viele Anfragen. Bitte warte eine Minute und versuche es dann erneut." |}, ct)
+                    ctx.HttpContext.Response.WriteAsJsonAsync({| error = "Zu viele Anfragen. Bitte in einer Minute erneut versuchen." |}, ct)
                 ))
 
         let perIp (permitsPerMinute: int) =

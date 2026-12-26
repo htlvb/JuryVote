@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onMounted, toRef, watch } from 'vue'
+import { onMounted, ref, toRef, watch } from 'vue'
+import ErrorBar from '../../components/ErrorBar.vue'
+import LoadingBar from '../../components/LoadingBar.vue'
 import { createStageContext, provideStage } from './stage/context'
 import JuryStage from './stage/JuryStage.vue'
 import PublicStage from './stage/PublicStage.vue'
@@ -13,9 +15,22 @@ const props = defineProps<{ id: string }>()
 
 const ctx = createStageContext(toRef(props, 'id'))
 provideStage(ctx)
-const { results, stage, error, notice } = ctx
+const { results, stage, error, retry, notice } = ctx
+const loading = ref(false)
 
-onMounted(() => ctx.load().catch(() => {}))
+/** The first load: until it succeeds, its failure is the page's error, with a retry. */
+async function firstLoad() {
+  loading.value = true
+  try {
+    await ctx.load()
+  } catch {
+    /* shown as the page's error */
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(firstLoad)
 // The view is reused when navigating from one stage to another (prev/next, after closing): start over.
 watch(
   () => props.id,
@@ -23,14 +38,18 @@ watch(
     results.value = null
     notice.value = ''
     error.value = ''
-    ctx.load().catch(() => {})
+    retry.value = null
+    void firstLoad()
   },
 )
 </script>
 
 <template>
   <div class="stage-page">
-    <p v-if="error && !results" class="error">{{ error }}</p>
+    <template v-if="!results">
+      <ErrorBar v-if="error" :message="`Die Phase konnte nicht geladen werden: ${error}`" :retry="firstLoad" :busy="loading" />
+      <LoadingBar v-else label="Phase wird geladen …" show-label />
+    </template>
     <!-- Keyed by stage: editors start over on another stage. -->
     <template v-if="stage">
       <PublicStage v-if="stage.kind === 'public'" :key="`public-${stage.id}`" />

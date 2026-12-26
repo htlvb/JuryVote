@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, ApiError, errorMessage } from '../../api'
+import ErrorBar from '../../components/ErrorBar.vue'
 import type { IssueScreen, IssueStage } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
 import QrCode from '../../components/QrCode.vue'
@@ -17,11 +18,13 @@ type Layout = (typeof LAYOUTS)[number]
 const stage = ref<IssueStage | null>(null)
 const screen = ref<IssueScreen | null>(null)
 const error = ref('')
+/** Loading the contest and stage name failed (the codes still come from the poll). */
+const stageError = ref('')
 const closed = ref(false)
 /** 401/403: this device may not (or no longer) issue codes for the stage. */
 const denied = ref(false)
 const deniedMessage =
-  'Dieses Gerät ist nicht (mehr) für die Codeausgabe freigeschaltet. Scanne den QR-Code „Gerät verbinden“ auf der Seite der Phase in der Verwaltung.'
+  'Dieses Gerät ist nicht (mehr) für die Codeausgabe freigeschaltet. Bitte den QR-Code „Gerät verbinden“ auf der Seite der Phase in der Verwaltung scannen.'
 
 function isDenied(e: unknown) {
   return e instanceof ApiError && (e.status === 401 || e.status === 403)
@@ -125,12 +128,20 @@ function onResize() {
 onMounted(async () => {
   window.addEventListener('resize', onResize)
   if (toolbar.value) toolbarObserver.observe(toolbar.value)
+  await loadStage()
+})
+
+async function loadStage() {
   try {
     stage.value = await api.get<IssueStage>(`/api/issue/stages/${props.id}`)
+    stageError.value = ''
   } catch (e) {
-    if (!denied.value) error.value = isDenied(e) ? deniedMessage : errorMessage(e)
+    if (isDenied(e)) {
+      stageError.value = ''
+      if (!denied.value) error.value = deniedMessage
+    } else stageError.value = errorMessage(e)
   }
-})
+}
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
   toolbarObserver.disconnect()
@@ -166,6 +177,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <ErrorBar v-if="stageError && !denied" class="message" :message="`Der Name der Phase konnte nicht geladen werden: ${stageError}`" :retry="loadStage" />
     <p v-if="error" class="message" :class="{ error: !closed }">{{ error }}</p>
 
     <main
@@ -190,6 +202,9 @@ onBeforeUnmount(() => {
   flex-direction: column;
   background: #fff;
   color: #121e30;
+  /* The error bar's colours, light in dark mode too. */
+  --danger: #bd3228;
+  --danger-bg: #fbe6e4;
 }
 .toolbar {
   flex: none;

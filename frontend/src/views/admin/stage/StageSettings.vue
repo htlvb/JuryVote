@@ -16,7 +16,7 @@ const props = defineProps<{
 
 const ctx = useStage()
 const { stage, base, stageName } = ctx
-const { run, error, notice } = useSectionMessages()
+const { run, error, retry, notice, busy } = useSectionMessages()
 
 interface SettingsForm {
   name: string
@@ -54,6 +54,7 @@ const { copy: form, dirty, sync } = useEditorCopy(ctx, formOf)
 
 /** The closing mode can change until someone scores or votes. */
 const closingEditable = computed(() => stage.value?.status === 'planned' || stage.value?.status === 'open')
+const closed = computed(() => stage.value?.status === 'closed')
 const weightSum = computed(() => Object.values(form.value.weights).reduce((a, b) => a + (Number(b) || 0), 0))
 
 /** Choosing "Zu einer festen Zeit" without a time yet suggests the next full hour (07:31:42 → 08:00). */
@@ -68,8 +69,8 @@ function onClosingChange() {
 async function save() {
   const s = stage.value
   const f = form.value
-  if (!s) return
-  const saved = await run(
+  if (!s || busy.value || closed.value) return
+  await run(
     () =>
       api.put(`${base.value}/settings`, {
         name: f.name,
@@ -84,8 +85,8 @@ async function save() {
         weights: Object.entries(f.weights).map(([stageId, weight]) => ({ stageId: Number(stageId), weight: Number(weight) || 0 })),
       }),
     'Einstellungen gespeichert.',
+    () => sync(true),
   )
-  if (saved) sync(true)
 }
 </script>
 
@@ -93,63 +94,67 @@ async function save() {
   <section v-if="stage" class="card">
     <h2>Einstellungen</h2>
     <form class="settings" @submit.prevent="save">
-      <label>
-        Name
-        <input v-model="form.name" maxlength="100" required />
-      </label>
-      <label v-if="props.showPublicResults" class="check">
-        <input v-model="form.publicResults" type="checkbox" />
-        Den Abstimmenden nach dem Ende das Ergebnis zeigen
-      </label>
-      <label v-if="!stage.isLast">
-        Wer kommt weiter
-        <span class="inline">
-          <select v-model="form.rule">
-            <option value="all">Alle Teams</option>
-            <option value="top">Die besten N</option>
-            <option value="minPoints">Mindestens N Punkte</option>
-            <option value="minPercent">Mindestens N % (gesamt)</option>
-          </select>
-          <input
-            v-if="form.rule !== 'all'"
-            v-model.number="form.value"
-            type="number"
-            :min="form.rule === 'top' ? 1 : 0"
-            :step="form.rule === 'top' ? 1 : 0.1"
-            required
-            aria-label="N"
-          />
-        </span>
-      </label>
-      <label>
-        Ende
-        <span v-if="closingEditable" class="inline">
-          <select v-model="form.closing" @change="onClosingChange">
-            <option value="manual">Manuell</option>
-            <option value="time">Zu einer festen Zeit</option>
-          </select>
-          <input v-if="form.closing === 'time'" v-model="form.closesAt" type="datetime-local" required />
-        </span>
-        <span v-else class="value">
-          {{ stage.closesAt ? fmtDate(stage.closesAt) : 'Manuell' }}
-          <span class="muted small">(fest, weil schon {{ activity }} wird)</span>
-        </span>
-      </label>
-      <fieldset v-if="stage.earlierStages.length" class="weights">
-        <legend>Die Rangliste zählt</legend>
-        <label v-for="id in [...stage.earlierStages.map((e) => e.id), stage.id]" :key="id" class="weight">
-          <span>{{ stageName(id) }}</span>
-          <span class="inline"><input v-model.number="form.weights[id]" type="number" min="0" max="100" step="1" /> %</span>
+      <!-- A closed stage shows its settings read-only: the server no longer accepts changes. -->
+      <fieldset class="fields" :disabled="closed">
+        <label>
+          Name
+          <input v-model="form.name" maxlength="100" required />
         </label>
-        <p class="small" :class="Math.abs(weightSum - 100) > 0.01 ? 'error' : 'muted'">
-          Summe {{ fmt(weightSum) }} % (muss 100 % sein). Jede Phase zählt mit ihrem Ergebnis in % ihres Maximums.
-        </p>
+        <label v-if="props.showPublicResults" class="check">
+          <input v-model="form.publicResults" type="checkbox" />
+          Den Abstimmenden nach dem Ende das Ergebnis zeigen
+        </label>
+        <label v-if="!stage.isLast">
+          Wer kommt weiter
+          <span class="inline">
+            <select v-model="form.rule">
+              <option value="all">Alle Teams</option>
+              <option value="top">Die besten N</option>
+              <option value="minPoints">Mindestens N Punkte</option>
+              <option value="minPercent">Mindestens N % (gesamt)</option>
+            </select>
+            <input
+              v-if="form.rule !== 'all'"
+              v-model.number="form.value"
+              type="number"
+              :min="form.rule === 'top' ? 1 : 0"
+              :step="form.rule === 'top' ? 1 : 0.1"
+              required
+              aria-label="N"
+            />
+          </span>
+        </label>
+        <label>
+          Ende
+          <span v-if="closingEditable" class="inline">
+            <select v-model="form.closing" @change="onClosingChange">
+              <option value="manual">Manuell</option>
+              <option value="time">Zu einer festen Zeit</option>
+            </select>
+            <input v-if="form.closing === 'time'" v-model="form.closesAt" type="datetime-local" required />
+          </span>
+          <span v-else class="value">
+            {{ stage.closesAt ? fmtDate(stage.closesAt) : 'Manuell' }}
+            <span v-if="!closed" class="muted small">(fest, weil schon {{ activity }} wird)</span>
+          </span>
+        </label>
+        <fieldset v-if="stage.earlierStages.length" class="weights">
+          <legend>Die Rangliste zählt</legend>
+          <label v-for="id in [...stage.earlierStages.map((e) => e.id), stage.id]" :key="id" class="weight">
+            <span>{{ stageName(id) }}</span>
+            <span class="inline"><input v-model.number="form.weights[id]" type="number" min="0" max="100" step="1" /> %</span>
+          </label>
+          <p class="small" :class="Math.abs(weightSum - 100) > 0.01 ? 'error' : 'muted'">
+            Summe {{ fmt(weightSum) }} % (muss 100 % sein). Jede Phase zählt mit ihrem Ergebnis in % ihres Maximums.
+          </p>
+        </fieldset>
       </fieldset>
-      <div>
-        <button class="primary" :disabled="!dirty">Einstellungen speichern</button>
+      <p v-if="closed" class="muted small">Die Phase ist abgeschlossen; ihre Einstellungen lassen sich nicht mehr ändern.</p>
+      <div v-else>
+        <button class="primary" :disabled="!dirty || busy">Einstellungen speichern</button>
       </div>
     </form>
-    <SectionMessages :error="error" :notice="notice" />
+    <SectionMessages :error="error" :retry="retry" :notice="notice" />
   </section>
 </template>
 
@@ -159,14 +164,26 @@ async function save() {
   gap: 0.75rem;
   max-width: 36rem;
 }
-.settings > label {
+/* Only groups the fields, so a closed stage can disable them all. */
+.fields {
+  display: grid;
+  gap: 0.75rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.fields > label {
   display: grid;
   gap: 0.25rem;
 }
-.settings > label.check {
-  display: flex;
+/* As wide as checkbox and text: a click elsewhere in the row doesn't toggle it. */
+.fields > label.check {
+  display: inline-flex;
+  justify-self: start;
   align-items: center;
   gap: 0.5rem;
+  cursor: pointer;
 }
 .inline {
   display: flex;

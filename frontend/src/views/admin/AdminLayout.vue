@@ -1,21 +1,27 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { api, ApiError, errorMessage } from '../../api'
+import { api, ApiError } from '../../api'
 import logo from '../../assets/logo.svg'
+import ErrorBar from '../../components/ErrorBar.vue'
+import LoadingBar from '../../components/LoadingBar.vue'
+import { useFailure } from '../../failure'
 
 const name = ref<string | null>(null)
-const error = ref('')
 const forbidden = ref(false)
+const { message: error, attempt } = useFailure()
 
-onMounted(async () => {
-  try {
-    const me = await api.get<{ name: string }>('/api/admin/me')
-    name.value = me.name
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 403) forbidden.value = true
-    else error.value = errorMessage(e)
-  }
-})
+/** Who is signed in. Signed out, the request goes to the sign-in page; without the admin role it shows "Kein Zugriff". */
+const loadMe = () =>
+  attempt(async () => {
+    try {
+      name.value = (await api.get<{ name: string }>('/api/admin/me')).name
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) forbidden.value = true
+      else throw e
+    }
+  }, 'load')
+
+onMounted(loadMe)
 </script>
 
 <template>
@@ -37,12 +43,12 @@ onMounted(async () => {
     <main class="content">
       <div v-if="forbidden" class="card">
         <h1>Kein Zugriff</h1>
-        <p>Deinem Konto fehlt die Rolle <code>juryvote-admin</code>.</p>
+        <p>Diesem Konto fehlt die Rolle <code>juryvote-admin</code>.</p>
         <a href="/auth/logout">Abmelden</a>
       </div>
-      <p v-else-if="error" class="error">{{ error }}</p>
+      <ErrorBar v-else-if="error" :message="`Die Anmeldung konnte nicht geprüft werden: ${error}`" :retry="loadMe" />
       <RouterView v-else-if="name" />
-      <p v-else class="muted">Wird geladen …</p>
+      <LoadingBar v-else />
     </main>
   </div>
 </template>

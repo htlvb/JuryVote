@@ -4,7 +4,7 @@ import QrScanner from 'qr-scanner'
 import { errorMessage } from '../api'
 
 /**
- * The camera view that reads QR codes, shared by the juror scanner (admin) and the voter screen. It reports one
+ * The camera view that reads QR codes, shared by the jury and the voter screens. It reports one
  * result per start and then stops, so the same code isn't reported over and over: call start() to scan again.
  */
 const props = withDefaults(

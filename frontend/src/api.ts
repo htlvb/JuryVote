@@ -12,6 +12,15 @@ export function isSessionError(e: unknown): boolean {
   return e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 409)
 }
 
+/**
+ * True if trying the same request again may succeed: no connection, a timeout, too many requests or a server error.
+ * A rejected request (invalid input, not found, conflict, no permission) fails the same way again.
+ */
+export function canRetry(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return true
+  return e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500
+}
+
 export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
@@ -47,7 +56,8 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   if (res.status === 401 && url.startsWith('/api/admin')) return redirectToLogin()
 
   if (!res.ok) {
-    let message = res.statusText || `Anfrage fehlgeschlagen (${res.status})`
+    // Without a message from the server (e.g. a proxy's answer): the status, so it can be looked up.
+    let message = `Anfrage fehlgeschlagen (${res.status}${res.statusText ? ` ${res.statusText}` : ''}).`
     try {
       const json = await res.json()
       if (json?.error) message = json.error

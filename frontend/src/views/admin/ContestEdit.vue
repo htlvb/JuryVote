@@ -1,16 +1,24 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, errorMessage } from '../../api'
-import { fmt, fmtDate } from '../../format'
+import { api } from '../../api'
+import { useFailure } from '../../failure'
+import { fmt, fmtDate, fmtPoints } from '../../format'
 import type { Contest, StageOverview, TeamInput } from '../../types'
 import EntityIcon from '../../components/EntityIcon.vue'
 import NameTag from '../../components/NameTag.vue'
+import ErrorBar from '../../components/ErrorBar.vue'
+import LoadingBar from '../../components/LoadingBar.vue'
 
 const props = defineProps<{ id: string }>()
 
 const contest = ref<Contest | null>(null)
-const error = ref('')
+const loading = ref(false)
+const { message: loadError, attempt: attemptLoad } = useFailure()
+/** The last failed action, with its retry. */
+const { message: error, retry, attempt: attemptAction } = useFailure()
 const notice = ref('')
+/** An action runs, until the contest is reloaded: the save buttons stay disabled until then. */
+const busy = ref(false)
 
 const name = ref('')
 const teams = ref<TeamInput[]>([])
@@ -29,7 +37,7 @@ const ruleLabel = (s: StageOverview) => {
     case 'top':
       return `die besten ${a.value} kommen weiter`
     case 'minPoints':
-      return `ab ${fmt(a.value)} Punkten weiter`
+      return `ab ${fmtPoints(a.value, true)} weiter`
     case 'minPercent':
       return `ab ${fmt(a.value)} % weiter`
     default:
@@ -43,25 +51,34 @@ function reset(c: Contest) {
   teams.value = c.teams.map((t) => ({ id: t.id, title: t.title, subtitle: t.subtitle }))
 }
 
+/** Loads the contest; a failure shows its own error bar, so this never throws. */
 async function load() {
+  loading.value = true
   try {
-    reset(await api.get<Contest>(`/api/admin/contests/${props.id}`))
-  } catch (e) {
-    error.value = errorMessage(e)
+    await attemptLoad(async () => reset(await api.get<Contest>(`/api/admin/contests/${props.id}`)), 'load')
+  } finally {
+    loading.value = false
   }
 }
 
-/** Runs an admin action, shows its outcome and reloads the contest. */
-async function run(action: () => Promise<unknown>, success: string) {
-  error.value = ''
+/**
+ * Runs an admin action, shows its outcome and reloads the contest. A retry runs the action again, never because only
+ * the reload failed (load() doesn't throw).
+ */
+function run(action: () => Promise<unknown>, success: string) {
+  if (busy.value) return Promise.resolve(false)
   notice.value = ''
-  try {
-    await action()
-    notice.value = success
-    await load()
-  } catch (e) {
-    error.value = errorMessage(e)
-  }
+  // Busy inside the request, so a retry from the error bar disables the buttons, too.
+  return attemptAction(async () => {
+    busy.value = true
+    try {
+      await action()
+      notice.value = success
+      await load()
+    } finally {
+      busy.value = false
+    }
+  })
 }
 
 const base = computed(() => `/api/admin/contests/${props.id}`)
@@ -72,7 +89,7 @@ const addStage = () =>
   run(async () => {
     await api.post(`${base.value}/stages`, { name: newStageName.value, kind: newStageKind.value })
     newStageName.value = ''
-  }, 'Phase hinzugefügt. Kriterien und Regel legst du auf der Seite der Phase fest.')
+  }, 'Phase hinzugefügt. Kriterien und Regel werden auf der Seite der Phase festgelegt.')
 const moveStage = (s: StageOverview, offset: number) =>
   run(() => api.post(`${base.value}/stages/${s.id}/move`, { offset }), 'Phase verschoben.')
 function deleteStage(s: StageOverview) {
@@ -104,7 +121,8 @@ watch(() => props.id, load, { immediate: true })
 </script>
 
 <template>
-  <p v-if="!contest && error" class="error">{{ error }}</p>
+  <ErrorBar v-if="loadError" :message="`Der Wettbewerb konnte nicht geladen werden: ${loadError}`" :retry="load" :busy="loading" />
+  <LoadingBar v-else-if="!contest" label="Wettbewerb wird geladen …" show-label />
   <template v-if="contest">
     <div class="head">
       <div>
@@ -122,21 +140,21 @@ watch(() => props.id, load, { immediate: true })
       </div>
     </div>
 
-    <p v-if="error" class="error">{{ error }}</p>
-    <p v-if="notice" class="notice">{{ notice }}</p>
+    <ErrorBar v-if="error" :message="error" :retry="retry" />
+    <p v-else-if="notice" class="notice">{{ notice }}</p>
 
     <section v-if="editable" class="card">
       <h2>Allgemein</h2>
       <form class="row" @submit.prevent="saveName">
         <input v-model="name" maxlength="200" required aria-label="Name des Wettbewerbs" />
-        <button :disabled="name === contest.name">Name speichern</button>
+        <button :disabled="name === contest.name || busy">Name speichern</button>
       </form>
     </section>
 
     <section class="card">
       <h2><EntityIcon kind="team" /> Teams <span class="muted">({{ contest.teams.length }})</span></h2>
       <p v-if="editable && contest.teamsLocked" class="muted">Die Teams stehen fest, weil in der ersten Phase schon bewertet oder abgestimmt wird.</p>
-      <p v-if="teamsEditable && !teams.length" class="muted">Lege die Teams in der Reihenfolge der Pitches an.</p>
+      <p v-if="teamsEditable && !teams.length" class="muted">Die Teams bitte in der Reihenfolge der Pitches anlegen.</p>
       <ol class="editor">
         <li v-for="(t, i) in teams" :key="t.id ?? `new-${i}`" class="editor-row">
           <span class="index">{{ i + 1 }}</span>
@@ -157,14 +175,14 @@ watch(() => props.id, load, { immediate: true })
       </ol>
       <div v-if="teamsEditable" class="row">
         <button type="button" @click="addTeam">+ Team hinzufügen</button>
-        <button type="button" class="primary" :disabled="!teamsDirty" @click="saveTeams">Teams speichern</button>
+        <button type="button" class="primary" :disabled="!teamsDirty || busy" @click="saveTeams">Teams speichern</button>
       </div>
     </section>
 
     <section class="card">
       <h2>Phasen <span class="muted">({{ contest.stages.length }})</span></h2>
       <p v-if="!contest.stages.length" class="muted">
-        Noch keine Phase. Die erste Phase, die du hinzufügst, beginnt sofort mit allen Teams.
+        Noch keine Phase. Die erste hinzugefügte Phase beginnt sofort mit allen Teams.
       </p>
       <ol v-else class="stages">
         <li v-for="s in contest.stages" :key="s.id" class="stage" :class="s.status">
@@ -182,9 +200,9 @@ watch(() => props.id, load, { immediate: true })
             <template v-if="s.closesAt && s.status !== 'closed'"> · endet {{ fmtDate(s.closesAt) }}</template>
           </span>
           <span v-if="editable && s.status === 'planned'" class="row-actions">
-            <button type="button" title="Nach oben" :disabled="!canMove(s, -1)" @click="moveStage(s, -1)">↑</button>
-            <button type="button" title="Nach unten" :disabled="!canMove(s, 1)" @click="moveStage(s, 1)">↓</button>
-            <button type="button" title="Löschen" @click="deleteStage(s)">✕</button>
+            <button type="button" title="Nach oben" :disabled="!canMove(s, -1) || busy" @click="moveStage(s, -1)">↑</button>
+            <button type="button" title="Nach unten" :disabled="!canMove(s, 1) || busy" @click="moveStage(s, 1)">↓</button>
+            <button type="button" title="Löschen" :disabled="busy" @click="deleteStage(s)">✕</button>
           </span>
         </li>
       </ol>
@@ -194,7 +212,7 @@ watch(() => props.id, load, { immediate: true })
           <option value="jury">Jurybewertung</option>
           <option value="public">Publikumsvoting</option>
         </select>
-        <button :disabled="!newStageName.trim()">+ Phase hinzufügen</button>
+        <button :disabled="!newStageName.trim() || busy">+ Phase hinzufügen</button>
       </form>
       <p class="muted small">
         Die Phasen laufen nacheinander. Wird eine Phase abgeschlossen, beginnt die nächste mit den Teams, die nach ihrer Regel weiterkommen.

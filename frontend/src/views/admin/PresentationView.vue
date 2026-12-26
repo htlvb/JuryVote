@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api, errorMessage } from '../../api'
-import { fmt, fmtPercent } from '../../format'
+import { api } from '../../api'
+import ErrorBar from '../../components/ErrorBar.vue'
+import LoadingBar from '../../components/LoadingBar.vue'
+import { useFailure } from '../../failure'
+import { fmt, fmtPercent, fmtPoints, pointsWord } from '../../format'
 import type { Presentation } from '../../types'
 import logo from '../../assets/logo.svg'
 
 const props = defineProps<{ id: string }>()
 
 const presentation = ref<Presentation | null>(null)
-const error = ref('')
+const { message: error, attempt } = useFailure()
+const load = () => attempt(async () => (presentation.value = await api.get<Presentation>(`/api/admin/stages/${props.id}/presentation`)), 'load')
 /** -1 = title slide, then one slide per team from last rank to first. */
 const index = ref(-1)
 const showScore = ref(false)
@@ -44,7 +48,7 @@ const caption = computed(() => {
 function scoreText(t: { total: number; percent: number }) {
   const p = presentation.value
   if (!p) return ''
-  return p.isCombined ? `${fmtPercent(t.percent)} gesamt` : `${fmt(t.total)} Punkte`
+  return p.isCombined ? `${fmtPercent(t.percent)} gesamt` : fmtPoints(t.total)
 }
 
 /** "1. Platz" */
@@ -73,20 +77,19 @@ function onKey(e: KeyboardEvent) {
 
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
-  try {
-    presentation.value = await api.get<Presentation>(`/api/admin/stages/${props.id}/presentation`)
-  } catch (e) {
-    error.value = errorMessage(e)
-  }
+  await load()
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
   <div class="presentation" @click.self="next">
-    <div v-if="error" class="slide">
-      <p class="error">{{ error }}</p>
+    <div v-if="error" class="slide failed">
+      <ErrorBar :message="`Die Präsentation konnte nicht geladen werden: ${error}`" :retry="load" />
       <RouterLink :to="`/admin/stages/${id}`">Zurück zur Phase</RouterLink>
+    </div>
+    <div v-else-if="!presentation" class="slide failed">
+      <LoadingBar label="Präsentation wird geladen …" show-label />
     </div>
 
     <template v-else-if="presentation">
@@ -127,12 +130,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <h1 class="title">{{ slide.title }}</h1>
           <p v-if="slide.subtitle" class="subtitle">{{ slide.subtitle }}</p>
           <p v-if="showScore" class="score">
-            <template v-if="presentation.isCombined">{{ fmtPercent(slide.percent) }} <span>gesamt</span></template>
+            <!-- Each part stays on one line; only the percentage may move to the next line. -->
+            <span v-if="presentation.isCombined" class="part">{{ fmtPercent(slide.percent) }} <span class="unit">gesamt</span></span>
+            <span v-else-if="presentation.kind === 'public'" class="part">
+              {{ fmt(slide.total) }} <span class="unit">{{ pointsWord(slide.total) }}</span>
+            </span>
             <template v-else>
-              <template v-if="presentation.kind === 'public'">{{ fmt(slide.total) }} <span>Punkte</span></template>
-              <template v-else>
-                {{ fmt(slide.total) }} <span>/ {{ fmt(presentation.maxTotal) }} Punkte · {{ fmtPercent(slide.percent) }}</span>
-              </template>
+              <span class="part">
+                {{ fmt(slide.total) }} <span class="unit">/ {{ fmt(presentation.maxTotal) }} {{ pointsWord(presentation.maxTotal) }}</span>
+              </span>
+              <span class="unit"> · </span><span class="part unit">{{ fmtPercent(slide.percent) }}</span>
             </template>
           </p>
         </div>
@@ -141,7 +148,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <div class="toolbar" @click.stop>
         <RouterLink :to="`/admin/stages/${id}`">Beenden</RouterLink>
         <button type="button" :disabled="index < 0" @click="previous">‹</button>
-        <span>{{ index < 0 ? 'Titel' : mode === 'all' ? 'Alle' : `${index + 1} / ${shown.length}` }}</span>
+        <span class="counter">{{ index < 0 ? 'Titel' : mode === 'all' ? 'Alle' : `${index + 1} / ${shown.length}` }}</span>
         <button type="button" :disabled="index >= lastIndex" @click="next">›</button>
         <span class="modes" role="group" aria-label="Anzeige">
           <button type="button" :aria-pressed="mode === 'single'" :class="{ active: mode === 'single' }" @click="setMode('single')">
@@ -180,6 +187,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   overflow-wrap: anywhere;
   hyphens: auto;
 }
+/* Messages on the slide: normal text size, left-aligned. */
+.slide.failed {
+  width: min(40rem, 100%);
+  font-size: 1rem;
+  text-align: start;
+  hyphens: manual;
+}
+.slide.failed a {
+  color: inherit;
+}
 .eyebrow,
 .rank {
   text-transform: uppercase;
@@ -208,7 +225,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   margin: 2.5rem 0 0;
   font-variant-numeric: tabular-nums;
 }
-.score span {
+.score .part {
+  white-space: nowrap;
+}
+.score .unit {
   font-size: 0.4em;
   font-weight: 400;
   opacity: 0.75;
@@ -268,8 +288,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   bottom: 0.75rem;
   left: 50%;
   transform: translateX(-50%);
+  /* left: 50% alone would leave it only half the screen; as wide as its content, up to the screen width. */
+  width: max-content;
+  max-width: calc(100vw - 1.5rem);
   display: flex;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 0.75rem;
   align-items: center;
   padding: 0.4rem 0.9rem;
   border-radius: 999px;
@@ -281,6 +306,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 .toolbar:hover {
   opacity: 1;
+}
+.toolbar .counter {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .toolbar a,
 .toolbar label {

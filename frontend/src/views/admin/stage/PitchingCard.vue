@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { api, errorMessage } from '../../../api'
+import { api } from '../../../api'
+import { useFailure } from '../../../failure'
 import NameTag from '../../../components/NameTag.vue'
 import { useStage } from './context'
 import SectionMessages from './SectionMessages.vue'
@@ -13,23 +13,24 @@ defineProps<{
 
 const { stage, results, base, load, isCurrent } = useStage()
 // Outcome inside this card, not below the page header.
-const error = ref('')
+const { message: error, retry, attempt } = useFailure()
 
-async function setCurrentTeam(teamId: number) {
-  const r = results.value
-  if (!r) return
-  const previous = r.stage.currentTeamId
-  const next = previous === teamId ? null : teamId
-  r.stage.currentTeamId = next
-  error.value = ''
-  try {
-    await api.put(`${base.value}/current-team`, { teamId: next })
-    await load()
-  } catch (e) {
-    r.stage.currentTeamId = previous
-    error.value = errorMessage(e)
-  }
-}
+/** Shows the mark right away; a failure takes it back (a retry clicks the same team again). */
+const setCurrentTeam = (teamId: number) =>
+  attempt(async () => {
+    const r = results.value
+    if (!r) return
+    const previous = r.stage.currentTeamId
+    const next = previous === teamId ? null : teamId
+    r.stage.currentTeamId = next
+    try {
+      await api.put(`${base.value}/current-team`, { teamId: next })
+    } catch (e) {
+      r.stage.currentTeamId = previous
+      throw e
+    }
+    await load().catch(() => {})
+  })
 </script>
 
 <template>
@@ -49,7 +50,7 @@ async function setCurrentTeam(teamId: number) {
         <NameTag kind="team" :name="t.title" />
       </button>
     </div>
-    <SectionMessages :error="error" notice="" />
+    <SectionMessages :error="error" :retry="retry" notice="" />
     <p class="muted small">{{ hint }} Ein weiterer Klick hebt die Markierung auf.</p>
   </section>
 </template>

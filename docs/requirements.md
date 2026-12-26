@@ -21,8 +21,9 @@ Several contests can run in parallel.
 
 ## Contest lifecycle
 
-A contest is a sequence of **stages** (see `docs/plan-stages.md`): jury stages and public voting stages,
-closing (manual or timed), advancement, combined rankings. A contest can be created without stages.
+A contest is a sequence of **stages**: jury stages and public voting stages, each closed manually or at a set time;
+closing one applies its advancement rule, and a stage can rank by combining earlier stages. A contest can be created
+without stages.
 
 - A contest is **open** as soon as it is created (no draft state). The admin UI creates it without stages; the
   first stage added on the contest page opens right away with all teams. (The API can also create the stages
@@ -74,7 +75,8 @@ Jury devices and the devices that issue public voting codes join the same way, w
 1. On the page of an open stage the admin shows a QR code ("Jurymitglied verbinden" on jury stages, "Gerät
    verbinden" on public stages). It holds a one-time link `/i/<token>` (132 bit).
 2. The device that opens it joins the stage; the stage's kind decides what it becomes:
-   - **Jury stage:** a new juror with a juror cookie (valid one day, not sliding), straight to the ballot. The juror
+   - **Jury stage:** a new juror with a juror cookie (valid one day, not sliding), straight to the ballot (`/jury`;
+     the start page `/` leads to the admin sign-in). The juror
      gets a default name, the first free "Jurymitglied n" of the stage. Only admins see names (the device shows none);
      they can rename jurors. Two jury stages with the same people need two scans.
    - **Public stage:** an issuer device, see Public voting.
@@ -85,13 +87,18 @@ Jury devices and the devices that issue public voting codes join the same way, w
 4. A device that already belongs to the link's stage (juror or issuer) and opens a link of that stage again keeps its
    cookie without using the link up. A juror of another stage, or a removed juror, becomes a new juror.
 5. A jury stage shows no QR code until it has teams and criteria.
-6. If the juror cookie is invalid, the juror was removed or the stage closed, the device asks to scan a QR code.
+6. If the juror cookie is invalid, the juror was removed or the stage closed, the device asks to scan a QR code:
+   with the phone's camera app, or with "QR-Code scannen" on `/jury` (the browser's camera, HTTPS only; it accepts
+   `/i/<token>` from any host and joins like opening the link).
 
 ## Jury UI (mobile first)
 
 - Switch freely between all teams. The "now pitching" team (set by the admin) is selected when it changes.
-- Tap a score to save it immediately. No "saving" indicator. **Only failed saves** are marked; the juror taps again.
+- Tap a score to save it immediately. No "saving" indicator. **Only failed saves** are marked: the criterion shows an
+  error bar ("Bewertung 4 nicht gespeichert: …") with "Erneut versuchen" when a retry can help (see Errors); tapping
+  a score again works too.
 - A juror sees only their own scores.
+- The screen stays on while the ballot is shown (Screen Wake Lock, see QR codes).
 - Polls the ballot every 10 s (stage closed → "scan a QR code" screen). A poll doesn't overwrite a score that is still being
   saved or was tapped or saved after the poll started (its answer may predate the change).
 
@@ -129,7 +136,7 @@ Jury devices and the devices that issue public voting codes join the same way, w
   matched the server and no option was used more often than allowed. No double-tap zoom (`touch-action: manipulation`;
   the jury ballot too). Polls every 10 s.
 - **After closing:** the screen shows the stage's ranking with points if the stage's result is public, otherwise
-  "Danke für deine Stimmen!".
+  "Danke fürs Abstimmen!".
 - **Scoring:** points per team = Σ points of the options given; % = share of the best team's points (used for
   combined rankings and "minimum %").
 - Vote options: names can change until the stage closes; points, counts and the set of options only until the first
@@ -140,14 +147,22 @@ Jury devices and the devices that issue public voting codes join the same way, w
 - Sign-in through Keycloak (OIDC). Requires the role `juryvote-admin` (realm role or client role).
 - Contests: list (open / archived), create (name only), rename, edit teams, duplicate, delete.
   The contest page lists the stages with their status.
-- Stage page, from the top: header (kind, status, "Close stage", CSV export, presentation once closed), settings
-  (until closed), "now pitching" as one button per team (open stage; clicking the marked team again clears it),
-  statistics, ranking with the "Advances" preview of the rule (ties marked); results poll every 5 s while open.
-  Jury stages then show the juror × team matrix with missing votes, per-team criterion details, the jury list with
-  "Scan juror", rename and remove (removes their votes), the teams of an opened later stage and the criteria.
-  Public stages show option counts per team in the ranking, the issuer QR code ("Gerät verbinden") and "Codes
-  ausgeben" while running, the teams of an opened later stage and the vote options. Editors keep unsaved input while
-  the page polls and while another section is saved.
+- Stage page, from the top:
+  - **Header:** contest link, title with previous/next stage, status line; buttons ("Codes ausgeben" on the current
+    public stage, CSV export, presentation once closed, "Close stage" on the current stage). The poll indicator
+    (results every 5 s while the stage is current) always sits at the right end of the title line; the buttons go
+    between title and indicator if they fit, otherwise on the next line.
+  - **Teams of the stage** first, as one toggle button per team: the first thing to decide on an opened later stage
+    (changeable while it is Open, see Contest lifecycle; hidden once closed).
+  - **Settings:** editable until the stage closes, then shown read-only.
+  - Only while **running or closed** (before that there is nothing to show): "now pitching" as one button per team
+    (current stage only; clicking the marked team again clears it), statistics, the ranking with the "Advances"
+    preview of the rule (ties marked); jury stages add the juror × team matrix with missing votes and per-team
+    criterion details, public stages show option counts per team in the ranking.
+  - Jury stages end with the **criteria**, then the **jury** list ("Scan juror", rename, remove: removes their
+    votes). Public stages end with the **vote options**, then the issuer QR code ("Gerät verbinden", on the current
+    stage). Setup comes first because jurors and devices can only join once it is done.
+  - Editors keep unsaved input while the page polls and while another section is saved.
 - Frontend structure: `StageView.vue` loads the stage and shows `stage/JuryStage.vue` or `stage/PublicStage.vue`;
   sections that differ only in texts (header, settings, "now pitching", statistics, ranking, teams) are shared
   components in `stage/`, the rest belongs to one kind.
@@ -157,15 +172,26 @@ Jury devices and the devices that issue public voting codes join the same way, w
 
 ## QR codes
 
-All QR codes (the join QR code on the stage page, issuing screen) use the component `QrCode`: dark on white, and while any QR code
-is shown the screen stays on (Screen Wake Lock API; needs HTTPS or localhost, taken again when the page becomes
-visible). Web pages can't change the screen brightness; the white background is the brightest a page can be.
+All QR codes (the join QR code on the stage page, issuing screen) use the component `QrCode`: dark on white. While any
+QR code or the jury ballot is shown, the screen stays on (Screen Wake Lock API through `wakeLock.ts`; needs HTTPS or
+localhost, taken again when the page becomes visible). A join QR code whose refresh failed fades out instead of
+showing an error, and comes back with the next successful refresh. Web pages can't change the screen brightness; the white background is the brightest a page can be.
 
 ## Polling
 
 Every polling screen shows a countdown. Clicking it refreshes immediately and restarts the countdown.
 Rule: intervals below 5 seconds poll in the background without a countdown (currently the join QR code on the stage
 page and the issuing screen, 2 s).
+
+## Errors and loading
+
+- Every request except polls shows its failure in an error bar (`ErrorBar`) where it happened: the page, the section
+  or the criterion. Polls fail silently and try again at the next interval.
+- **Loading** a page or list always offers "Erneut versuchen"; while it loads, a loading bar (`LoadingBar`) is shown.
+- **Saving** offers "Erneut versuchen" only when a retry can help: connection errors and timeouts, 408, 429 and server
+  errors (`canRetry` in `api.ts`). Refused input (e.g. 400, 409) shows the server's message without a retry. A
+  failure stays visible while it is retried.
+- Save buttons are disabled from the click until the save and the reload after it are done, including retries.
 
 ## Technical
 
@@ -185,9 +211,10 @@ page and the issuing screen, 2 s).
   requests can't exceed them. Closing takes the write lock first and counts who advances under it: every vote is
   either counted or refused. Tested with parallel requests on a database file (`RaceTests.fs`).
 - Frontend: Vue 3 + TypeScript + Vite, no component library. In production the API serves it.
-- **Language:** every text on the website is German (Austrian formats: `de-AT` dates and decimal commas), addressing
-  people with "du": all screens, the error messages from the API, default names ("Jurybewertung", "(Kopie)") and the
-  Keycloak sign-in page of the dev realm. Terms: Wettbewerb, Phase, Jurybewertung / Publikumsvoting, Jurymitglied,
+- **Language:** every text on the website is German (Austrian formats: `de-AT` dates and decimal commas), without
+  addressing people as "du" or "Sie" (impersonal or passive: "Die Kriterien können schon vorbereitet werden."): all
+  screens, the error messages from the API and default names ("Jurybewertung", "(Kopie)"). The Keycloak sign-in
+  page of the dev realm is German, with Keycloak's own texts. Terms: Wettbewerb, Phase, Jurybewertung / Publikumsvoting, Jurymitglied,
   Abstimmende, Stimmoption, Kriterium. The CSV export uses semicolons and decimal commas (German Excel). Code,
   comments and these docs stay English.
 - Tests: Expecto (scoring, plus services against in-memory SQLite).

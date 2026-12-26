@@ -61,7 +61,7 @@ type JoinService(stages: IStageStore, jurors: IJurorStore, links: IJoinLinkStore
             if details.Stage.Kind = Jury then
                 do!
                     (not details.Teams.IsEmpty && not details.Criteria.IsEmpty)
-                    |> Result.requireTrue (Conflict "Lege zuerst Teams und Kriterien an, bevor du Jurymitglieder verbindest.")
+                    |> Result.requireTrue (Conflict "Bevor Jurymitglieder verbunden werden, müssen Teams und Kriterien angelegt sein.")
 
             return details
         }

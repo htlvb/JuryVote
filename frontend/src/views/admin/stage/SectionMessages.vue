@@ -1,15 +1,18 @@
 <script setup lang="ts">
-/** The outcome of a section's last action, shown inside the section. */
-defineProps<{ error: string; notice: string }>()
+import ErrorBar from '../../../components/ErrorBar.vue'
+
+/** The outcome of a section's last action, shown inside the section: a failure with its retry, or a notice. */
+defineProps<{ error: string; notice: string; retry?: (() => unknown) | null }>()
 </script>
 
 <template>
-  <p v-if="error" class="error section-message" role="alert">{{ error }}</p>
+  <ErrorBar v-if="error" class="section-message" :message="error" :retry="retry" />
   <p v-else-if="notice" class="notice section-message" role="status">{{ notice }}</p>
 </template>
 
 <style scoped>
-.section-message {
+.section-message,
+.error-bar.section-message {
   margin: 0.75rem 0 0;
 }
 </style>

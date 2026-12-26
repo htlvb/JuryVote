@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { api, ApiError, isSessionError } from '../../api'
+import { api, ApiError, canRetry, errorMessage, isSessionError } from '../../api'
 import { fmt, range } from '../../format'
 import type { Ballot, Criterion } from '../../types'
 import PollTimer from '../../components/PollTimer.vue'
 import logo from '../../assets/logo.svg'
 import EntityIcon from '../../components/EntityIcon.vue'
+import ErrorBar from '../../components/ErrorBar.vue'
+import { useWakeLock } from '../../wakeLock'
 
 const props = defineProps<{ initial: Ballot }>()
 const emit = defineEmits<{ ended: [] }>()
+// The screen stays on while the ballot is shown: jurors score during the pitches without touching the phone.
+useWakeLock()
 
 const key = (teamId: number, criterionId: number) => `${teamId}:${criterionId}`
 
 const ballot = ref<Ballot>(props.initial)
 const scores = reactive(new Map<string, number>())
-/** Keys whose last save failed: the juror has to tap again. */
-const failed = reactive(new Set<string>())
+/** Keys whose last save failed: the score that wasn't saved, why, and whether trying again can help. */
+const failed = reactive(new Map<string, { score: number; message: string; retryable: boolean }>())
 /** When a key was last tapped or a save of it finished, so a poll started earlier doesn't overwrite it. */
 const changedAt = new Map<string, number>()
 /** Saves per key that haven't finished yet: a poll doesn't overwrite them either. */
@@ -67,16 +71,16 @@ async function poll() {
   }
 }
 
-async function vote(criterion: Criterion, score: number) {
-  if (!team.value) return
-  const k = key(team.value.id, criterion.id)
+async function vote(criterion: Criterion, score: number, teamId = team.value?.id) {
+  if (teamId === undefined) return
+  const k = key(teamId, criterion.id)
   const previous = scores.get(k)
   scores.set(k, score)
   failed.delete(k)
   changedAt.set(k, Date.now())
   inFlight.set(k, (inFlight.get(k) ?? 0) + 1)
   try {
-    await api.put('/api/jury/votes', { teamId: team.value.id, criterionId: criterion.id, score })
+    await api.put('/api/jury/votes', { teamId, criterionId: criterion.id, score })
   } catch (e) {
     if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
       emit('ended') // session gone: contest ended or juror removed
@@ -86,11 +90,20 @@ async function vote(criterion: Criterion, score: number) {
       if (previous === undefined) scores.delete(k)
       else scores.set(k, previous)
     }
-    failed.add(k)
+    failed.set(k, { score, message: errorMessage(e), retryable: canRetry(e) })
   } finally {
     inFlight.set(k, (inFlight.get(k) ?? 1) - 1)
     changedAt.set(k, Date.now())
   }
+}
+
+/** The failed save of a criterion of the shown team, if any. */
+const failureOf = (c: Criterion) => (team.value ? failed.get(key(team.value.id, c.id)) : undefined)
+/** Sends the score that wasn't saved again, if that can help. */
+function retryOf(c: Criterion) {
+  const t = team.value
+  const f = failureOf(c)
+  return t && f?.retryable ? () => vote(c, f.score, t.id) : null
 }
 
 function go(offset: number) {
@@ -155,11 +168,16 @@ function go(offset: number) {
             {{ s }}
           </button>
         </div>
-        <p v-if="failed.has(key(team.id, c.id))" class="error small">Nicht gespeichert – bitte nochmal tippen.</p>
+        <ErrorBar
+          v-if="failureOf(c)"
+          class="vote-error"
+          :message="`Bewertung ${failureOf(c)!.score} nicht gespeichert: ${failureOf(c)!.message}`"
+          :retry="retryOf(c)"
+        />
       </div>
 
       <p class="muted total">
-        Deine Punkte: <strong>{{ fmt(teamTotal) }}</strong> / {{ fmt(maxTotal) }} · {{ scoredCount(team.id) }} von
+        Vergebene Punkte: <strong>{{ fmt(teamTotal) }}</strong> / {{ fmt(maxTotal) }} · {{ scoredCount(team.id) }} von
         {{ ballot.criteria.length }} bewertet
       </p>
     </article>
@@ -273,6 +291,9 @@ function go(offset: number) {
   border-radius: var(--radius);
   padding: 0.8rem;
   margin-bottom: 0.75rem;
+}
+.error-bar.vote-error {
+  margin: 0.6rem 0 0;
 }
 .criterion.failed {
   border-color: var(--danger);

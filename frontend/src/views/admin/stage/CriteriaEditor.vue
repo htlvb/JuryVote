@@ -7,13 +7,14 @@ import SectionMessages from './SectionMessages.vue'
 /** The criteria of a jury stage: names, descriptions and weights until closing; the set and ranges until scored. */
 const ctx = useStage()
 const { stage, base, editable, structureEditable } = ctx
-const { run, error, notice } = useSectionMessages()
+const { run, error, retry, notice, busy } = useSectionMessages()
 const { copy: criteria, dirty, sync } = useEditorCopy(ctx, (s): CriterionInput[] => s.criteria.map((x) => ({ ...x })))
 
 const add = () => criteria.value.push({ id: null, name: '', description: '', weight: 1, minScore: 0, maxScore: 5 })
 
 async function save() {
-  if (await run(() => api.put(`${base.value}/criteria`, { criteria: criteria.value }), 'Kriterien gespeichert.')) sync(true)
+  if (busy.value) return
+  await run(() => api.put(`${base.value}/criteria`, { criteria: criteria.value }), 'Kriterien gespeichert.', () => sync(true))
 }
 </script>
 
@@ -62,9 +63,9 @@ async function save() {
     </div>
     <div v-if="editable" class="row">
       <button v-if="structureEditable" type="button" @click="add">+ Kriterium hinzufügen</button>
-      <button type="button" class="primary" :disabled="!dirty" @click="save">Kriterien speichern</button>
+      <button type="button" class="primary" :disabled="!dirty || busy" @click="save">Kriterien speichern</button>
     </div>
-    <SectionMessages :error="error" :notice="notice" />
+    <SectionMessages :error="error" :retry="retry" :notice="notice" />
   </section>
 </template>
 

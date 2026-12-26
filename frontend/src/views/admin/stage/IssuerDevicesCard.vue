@@ -14,10 +14,7 @@ watch(isCurrent, (current) => {
 <template>
   <section v-if="stage && isCurrent" class="card">
     <h2>Geräte für die Codeausgabe</h2>
-    <p class="muted">
-      Ein Handy oder Tablet, das diesen QR-Code scannt, zeigt sofort Codes für die Abstimmenden, ohne Anmeldung und
-      einen Tag lang. Jeder QR-Code verbindet nur ein Gerät, danach erscheint ein neuer.
-    </p>
+    <p class="muted">Ein Gerät, das diesen QR-Code scannt, kann Codes für Besucher ausgeben.</p>
     <!-- v-if: the link exists only while shown; hiding the QR code invalidates it. -->
     <JoinLinkPanel
       v-if="connecting"

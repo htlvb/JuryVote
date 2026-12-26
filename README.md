@@ -27,19 +27,19 @@ cd frontend && npm install && npm run dev          # UI on http://localhost:5173
 In VS Code: run the task **Dev** (the default build task, Ctrl+Shift+B). It also starts Keycloak. There are also tasks for
 **Server**, **Client** and **Keycloak: up**. The server creates and upgrades the database on startup.
 
-- Jury device: on a jury stage's page, "Jurymitglied verbinden" shows a one-time QR code. The device that scans it
-  becomes a juror ("Jurymitglied 1", renamable on the stage page) and shows the ballot. http://localhost:5173 on a
-  device that hasn't joined asks to scan such a code.
-- Admin: http://localhost:5173/admin. Sign in as `organizer` / `organizer` (has `juryvote-admin`) or as
+- Admin: http://localhost:5173 (redirects to `/admin`). Sign in as `organizer` / `organizer` (has `juryvote-admin`) or as
   `guest` / `guest` (no access).
-- Public voting: on a running public stage's page, "Gerät verbinden" shows a one-time QR code. The device that scans it
-  (no sign-in) shows QR codes for visitors right away, for a day; scanning one of those opens the voting screen
-  (`/v/<code>`). Admins can also open the issuing screen themselves ("Codes ausgeben"). For a phone to reach the app,
-  open the admin page via the computer's network address, not `localhost`.
+- Jury device: "Jurymitglied verbinden" on a jury stage's page shows a QR code; scanning it opens the ballot (`/jury`).
+- Public voting: "Gerät verbinden" on the current public stage's page shows a QR code; the device that scans it shows
+  QR codes for visitors (`/issue/<stage>`), which open the voting screen (`/v/<code>`). "Codes ausgeben" opens the
+  issuing screen on the admin's own device.
+- Phones: open the admin page via the computer's network address, not `localhost`, so the QR codes point to it. The
+  scanner inside the page and keeping the screen on need HTTPS (or `localhost`); over plain HTTP, scan with the phone's
+  camera app.
 - The realm is imported when the Keycloak container is created: after pulling a realm change, recreate it
   (`docker compose up -d --force-recreate`).
-- The browser camera needs a secure context. `localhost` is fine; to scan from a phone, serve the app over HTTPS
-  (e.g. a reverse proxy or a tunnel) or type the code under the QR code.
+
+How joining, voting and the admin pages behave: [docs/requirements.md](docs/requirements.md).
 
 Demo data for visual checks: run the task **Seed demo data** (or `sqlite3 data/juryvote.db < dev/seed-demo.sql`)
 after the server has created the database. It adds ended contests with short, long and very long contest names, team

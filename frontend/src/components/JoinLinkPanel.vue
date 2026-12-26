@@ -20,7 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{ joined: [] }>()
 
 const link = ref<JoinLink | null>(null)
-/** A failed refresh: the QR code gets a red outline (the next poll retries). */
+/** A failed refresh: the QR code fades out, it may be outdated (the next poll retries). */
 const failed = ref('')
 /** The stage takes no devices (closed, or a jury stage without teams or criteria) or is gone: no link, a message. */
 const error = ref('')
@@ -69,8 +69,8 @@ onBeforeUnmount(() => {
         In den letzten 24 Stunden verbunden: {{ link?.devices ?? 0 }} {{ link?.devices === 1 ? 'Gerät' : 'Geräte' }}
       </p>
       <p v-if="onLocalhost" class="warning small">
-        Diese Seite läuft auf „{{ hostname }}“: Andere Geräte erreichen diese Adresse nicht. Öffne die Verwaltung
-        über die Netzwerkadresse dieses Computers.
+        Diese Seite läuft auf „{{ hostname }}“: Andere Geräte erreichen diese Adresse nicht. Die Verwaltung
+        bitte über die Netzwerkadresse dieses Computers öffnen.
       </p>
     </template>
     <PollTimer v-if="!stopped" :interval-ms="2000" :action="poll" immediate />
@@ -90,13 +90,11 @@ onBeforeUnmount(() => {
 }
 .qr {
   width: min(100%, 260px);
-  /* An outline takes no space: a failed refresh changes nothing else on the page. */
-  outline: 3px solid transparent;
-  outline-offset: 4px;
-  border-radius: 2px;
+  transition: opacity 0.5s ease;
 }
+/* The refresh failed, the code may be outdated: faded until the next refresh works. Opacity takes no space. */
 .qr.failed {
-  outline-color: var(--danger);
+  opacity: 0.12;
 }
 .placeholder {
   aspect-ratio: 1;
@@ -104,8 +102,12 @@ onBeforeUnmount(() => {
   opacity: 0.4;
 }
 .placeholder.failed {
-  opacity: 1;
-  background: var(--danger-bg);
+  opacity: 0.12;
+}
+@media (prefers-reduced-motion: reduce) {
+  .qr {
+    transition: none;
+  }
 }
 .notice.hidden {
   visibility: hidden;

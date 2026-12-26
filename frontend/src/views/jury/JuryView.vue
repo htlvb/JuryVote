@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { api, ApiError, errorMessage, isSessionError } from '../../api'
 import type { Ballot } from '../../types'
 import logo from '../../assets/logo.svg'
 import BallotPanel from './BallotPanel.vue'
+import ErrorBar from '../../components/ErrorBar.vue'
+import LoadingBar from '../../components/LoadingBar.vue'
+import QrCamera from '../../components/QrCamera.vue'
 
 /**
  * The jury device. It becomes a juror by scanning the QR code on the stage page (/i/<token>, which returns here);
@@ -16,10 +20,35 @@ const ballot = ref<Ballot | null>(null)
 const error = ref('')
 /** The device was a juror until just now (stage closed, contest ended or removed). */
 const ended = ref(false)
+const router = useRouter()
+/** The camera is open to scan the join QR code on the stage page. */
+const scanning = ref(false)
+/** The scanned QR code is no join link. */
+const notOurQr = ref(false)
+
+/** The stage page's QR code holds <origin>/i/<token>; the origin may differ (network address), the token counts. */
+function tokenFromQr(text: string) {
+  let path = text.trim()
+  try {
+    path = new URL(path).pathname
+  } catch {
+    // not a URL
+  }
+  return /^\/i\/([A-Za-z0-9_-]{16,64})$/.exec(path)?.[1] ?? null
+}
+
+/** Joins like opening the link with the camera app: /i/<token> joins and comes back here. */
+function onScan(text: string) {
+  scanning.value = false
+  const token = tokenFromQr(text)
+  notOurQr.value = !token
+  if (token) void router.replace(`/i/${token}`)
+}
 
 /** Shows the ballot if the device has a valid juror session, otherwise asks to scan the QR code. */
 async function load() {
-  mode.value = 'loading'
+  // A retry keeps the error shown (its button says it's busy) instead of flashing the loading screen.
+  if (mode.value !== 'error') mode.value = 'loading'
   try {
     ballot.value = await api.get<Ballot>('/api/jury/ballot')
     mode.value = 'ballot'
@@ -45,11 +74,10 @@ onMounted(load)
 
 <template>
   <main class="jury">
-    <div v-if="mode === 'loading'" class="center muted">Wird geladen …</div>
+    <div v-if="mode === 'loading'" class="center wide"><LoadingBar /></div>
 
-    <div v-else-if="mode === 'error'" class="center stack">
-      <p class="error">{{ error }}</p>
-      <button class="primary" @click="load">Erneut versuchen</button>
+    <div v-else-if="mode === 'error'" class="center wide">
+      <ErrorBar :message="error" :retry="load" />
     </div>
 
     <template v-else-if="mode === 'join'">
@@ -60,8 +88,20 @@ onMounted(load)
       <div class="center stack join">
         <p v-if="ended" class="notice">Die Bewertung ist für dieses Gerät beendet. Danke!</p>
         <h2>Jury</h2>
-        <p>Scanne mit der Kamera dieses Geräts den QR-Code, den dir die Veranstalter zeigen. Danach kannst du sofort bewerten.</p>
-        <button type="button" @click="load">Erneut prüfen</button>
+        <p>
+          Den QR-Code, den die Veranstalter zeigen, scannen: hier mit „QR-Code scannen“ oder mit der Kamera-App dieses
+          Geräts. Danach kann sofort bewertet werden.
+        </p>
+        <div v-if="scanning" class="scan">
+          <QrCamera hint="Den QR-Code stattdessen mit der Kamera-App scannen." @scan="onScan" />
+          <button type="button" @click="scanning = false">Abbrechen</button>
+        </div>
+        <template v-else>
+          <p v-if="notOurQr" class="error">Das ist kein QR-Code zum Verbinden der Jury.</p>
+          <button type="button" class="primary" @click="(notOurQr = false), (scanning = true)">
+            {{ notOurQr ? 'Erneut scannen' : 'QR-Code scannen' }}
+          </button>
+        </template>
       </div>
     </template>
 
@@ -82,6 +122,20 @@ onMounted(load)
 }
 .join {
   max-width: 28rem;
+}
+.scan {
+  width: min(100%, 26rem);
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+.scan .qr-camera {
+  width: 100%;
+}
+/* Loading and error bars: as wide as the join text, left-aligned. */
+.wide {
+  width: min(28rem, 100%);
+  text-align: start;
 }
 .join h2 {
   margin: 0;

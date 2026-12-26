@@ -7,13 +7,14 @@ import SectionMessages from './SectionMessages.vue'
 /** The vote options of a public stage: names until closing; points, counts and the set until someone votes. */
 const ctx = useStage()
 const { stage, base, editable, structureEditable } = ctx
-const { run, error, notice } = useSectionMessages()
+const { run, error, retry, notice, busy } = useSectionMessages()
 const { copy: options, dirty, sync } = useEditorCopy(ctx, (s): VoteOptionInput[] => s.options.map((x) => ({ ...x })))
 
 const add = () => options.value.push({ id: null, name: '', points: 1, count: 1 })
 
 async function save() {
-  if (await run(() => api.put(`${base.value}/options`, { options: options.value }), 'Stimmoptionen gespeichert.')) sync(true)
+  if (busy.value) return
+  await run(() => api.put(`${base.value}/options`, { options: options.value }), 'Stimmoptionen gespeichert.', () => sync(true))
 }
 </script>
 
@@ -58,22 +59,25 @@ async function save() {
     </div>
     <div v-if="editable" class="row">
       <button v-if="structureEditable && options.length < 10" type="button" @click="add">+ Stimmoption hinzufügen</button>
-      <button type="button" class="primary" :disabled="!dirty" @click="save">Stimmoptionen speichern</button>
+      <button type="button" class="primary" :disabled="!dirty || busy" @click="save">Stimmoptionen speichern</button>
     </div>
-    <SectionMessages :error="error" :notice="notice" />
+    <SectionMessages :error="error" :retry="retry" :notice="notice" />
   </section>
 </template>
 
 <style scoped>
+/* One set of columns for the header and all rows (subgrid), so the labels stay above their inputs whatever the
+   last column (the row buttons, empty in the header) needs. */
 .vote-options {
   display: grid;
-  gap: 0.4rem;
+  grid-template-columns: minmax(8rem, 1fr) 6rem 6rem auto;
+  gap: 0.4rem 0.5rem;
   margin-bottom: 0.75rem;
 }
 .vote-option {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(8rem, 1fr) 6rem 6rem auto;
-  gap: 0.5rem;
+  grid-template-columns: subgrid;
   align-items: center;
 }
 .vote-option.head {

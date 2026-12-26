@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { fmtDate } from '../../../format'
+import ErrorBar from '../../../components/ErrorBar.vue'
 import PollTimer from '../../../components/PollTimer.vue'
 import { useStage } from './context'
 
@@ -11,7 +12,7 @@ defineProps<{
 }>()
 defineEmits<{ export: [] }>()
 
-const { stage, error, notice, isCurrent, load, closeStage } = useStage()
+const { stage, error, retry, notice, isCurrent, load, closeStage } = useStage()
 
 const statusLabel = computed(
   () => ({ planned: 'Geplant', open: 'Offen', running: 'Läuft', closed: 'Abgeschlossen' })[stage.value?.status ?? 'open'],
@@ -20,12 +21,14 @@ const statusLabel = computed(
 
 <template>
   <template v-if="stage">
-    <div class="head">
-      <div>
-        <p class="muted crumbs">
-          <RouterLink :to="`/admin/contests/${stage.contestId}`">{{ stage.contestName }}</RouterLink>
-          /
-        </p>
+    <p class="muted crumbs">
+      <RouterLink :to="`/admin/contests/${stage.contestId}`">{{ stage.contestName }}</RouterLink>
+      /
+    </p>
+    <!-- The poll indicator always sits at the right of the title line; the buttons go between title and indicator if
+         they fit, otherwise on the next line. -->
+    <div class="head" :class="{ 'has-poll': isCurrent }">
+      <div class="title-block">
         <div class="title-row">
           <h1><template v-if="stage.stageCount > 1">Phase {{ stage.position }}: </template>{{ stage.name }}</h1>
           <nav v-if="stage.stageCount > 1" class="stage-nav" aria-label="Phasen">
@@ -58,7 +61,6 @@ const statusLabel = computed(
         </p>
       </div>
       <div class="actions">
-        <PollTimer v-if="isCurrent" :interval-ms="5000" :action="load" />
         <slot name="actions" />
         <button type="button" @click="$emit('export')">CSV exportieren</button>
         <RouterLink v-if="stage.status === 'closed'" class="button primary" :to="`/admin/stages/${stage.id}/presentation`">
@@ -68,32 +70,47 @@ const statusLabel = computed(
           {{ stage.isLast ? 'Phase abschließen & Wettbewerb beenden' : 'Phase abschließen' }}
         </button>
       </div>
+      <div v-if="isCurrent" class="poll">
+        <PollTimer :interval-ms="5000" :action="load" />
+      </div>
     </div>
-    <p v-if="error" class="error">{{ error }}</p>
-    <p v-if="notice" class="notice">{{ notice }}</p>
+    <ErrorBar v-if="error" :message="error" :retry="retry" />
+    <p v-else-if="notice" class="notice">{{ notice }}</p>
     <p v-if="stage.status === 'planned'" class="muted">{{ plannedNote }}</p>
   </template>
 </template>
 
 <style scoped>
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 1rem;
-}
 .crumbs {
   margin: 0;
+}
+.head {
+  /* Height of the title line: the buttons and the poll indicator are centred on it. */
+  --row: 2.75rem;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+/* Room for the poll indicator on the right, on every line. */
+.head.has-poll {
+  padding-right: 5.25rem;
+}
+.title-block {
+  flex: 1 1 auto;
 }
 .title-row {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
+  min-height: var(--row);
 }
 .title-row h1 {
-  margin: 0.25rem 0;
+  margin: 0;
 }
 .stage-nav {
   display: inline-flex;
@@ -113,9 +130,20 @@ const statusLabel = computed(
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
-  margin-bottom: 1rem;
+  min-height: var(--row);
 }
+.poll {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: var(--row);
+  display: flex;
+  align-items: center;
+}
+/* Fills the title block without widening it: only the title decides whether the buttons fit beside it. */
 .status {
-  margin: 0.25rem 0 1rem;
+  width: 0;
+  min-width: 100%;
+  margin: 0.25rem 0 0;
 }
 </style>

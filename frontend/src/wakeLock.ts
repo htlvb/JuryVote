@@ -1,7 +1,7 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 
 /**
- * Keeps the screen on while at least one component that called useWakeLock() is mounted (e.g. every shown QR code),
+ * Keeps the screen on while at least one component that called useWakeLock() is mounted (e.g. every shown QR code, the jury ballot),
  * using the Screen Wake Lock API where available (it needs HTTPS or localhost). The browser drops the lock when the
  * page is hidden; it is taken again when the page becomes visible.
  */
