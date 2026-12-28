@@ -3,8 +3,7 @@
 Jury members score pitches on their phones; organizers manage contests, unlock jury devices by scanning a QR code,
 follow the results live, and present the final ranking.
 
-Requirements and decisions: [docs/requirements.md](docs/requirements.md); the auth migration
-(cookies → Keycloak bearer tokens): [docs/auth-migration.md](docs/auth-migration.md). UML diagrams
+Requirements and decisions: [docs/requirements.md](docs/requirements.md). UML diagrams
 (domain model, stage lifecycle, architecture, voting flows): [docs/diagrams/](docs/diagrams/).
 
 ## Structure
@@ -92,11 +91,12 @@ It is never active outside Development.
 | `RateLimiting:RedeemRequestsPerMinute` | Public voting codes and join QR codes redeemed per client IP and minute, default 300. Visitors and jurors on the venue Wi-Fi may share one IP |
 | `ForwardedHeaders:Enabled` | `true` behind a reverse proxy that sets `X-Forwarded-For/-Proto` (trusts any proxy) |
 
-Keycloak clients (see [docs/auth-migration.md](docs/auth-migration.md)): the browser signs in through the
-public client `juryvote-web` (redirect URI = the UI's origin, e.g. `https://<host>/*` in production);
-agents sign in through the public client `juryvote-mcp` (OAuth PKCE, loopback redirect) against the API's
-native `/mcp` endpoint; the confidential client `juryvote` serves the password grant for CI and unattended
-scripts.
+Keycloak clients: the browser signs in through the public client `juryvote-web` (redirect URI = the UI's
+origin, e.g. `https://<host>/*` in production); agents sign in through the public client `juryvote-mcp`
+(OAuth PKCE, loopback redirect) against the API's native `/mcp` endpoint; the confidential client
+`juryvote` serves the password grant for CI and unattended scripts. Admin identity is Keycloak bearer
+tokens only; juror, voter and issuer devices keep app-issued session cookies (they have no accounts),
+encrypted with the Data Protection key ring — see the Technical section of docs/requirements.md.
 
 ## Production
 
@@ -107,4 +107,6 @@ docker run -p 8080:8080 -v juryvote-data:/data \
   -e Keycloak__ClientSecret=... -e ForwardedHeaders__Enabled=true juryvote
 ```
 
-Run it behind HTTPS. The camera, the `Secure` cookie flag and Keycloak all expect it.
+Run it behind HTTPS. The camera, the `Secure` cookie flag and Keycloak all expect it. Back up the data
+volume: it holds the SQLite database and the cookie encryption keys; losing the keys resets every
+juror/voter/issuer session.

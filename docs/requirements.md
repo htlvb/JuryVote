@@ -204,8 +204,12 @@ page and the issuing screen, 2 s).
   bearer, or issuer cookie; the controller checks the device's stage),
   `Juror` (juror cookie + a database check that the juror exists and the contest is open) and `Voter`
   (voter cookie; the services check the stage).
-  Admin sign-in is Keycloak OIDC in the browser (see `docs/auth-migration.md`); the API itself is
-  bearer-only for admins. Juror/voter/issuer remain app-issued session cookies.
+  Admin sign-in is Keycloak OIDC in the browser; the API itself is bearer-only for admins. Admin sessions
+  used to be app-issued cookies and became Keycloak bearer tokens; juror/voter/issuer remain app-issued
+  session cookies, because those devices have no accounts. Their tickets (claims: juror id, voter id,
+  issuer stage) are encrypted and signed with the Data Protection key ring (`DataProtection:KeysPath`,
+  `/data/keys` in Docker): losing the keys resets every device session, leaking them lets anyone forge
+  device roles.
   CSRF: a required `X-JuryVote` header on unsafe API requests (same-origin cookies add SameSite).
 - MCP: the API serves the admin tools natively at `POST /mcp` (JSON-RPC 2.0, MCP streamable HTTP,
   stateless) behind the same `Admin` policy; tool handlers call the services in process. Agents
