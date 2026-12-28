@@ -200,11 +200,13 @@ page and the issuing screen, 2 s).
   in order at startup; applied versions are recorded in `schema_version`.
 - Core logic (`JuryVote.Core`): pure scoring, plus services that depend on small, specific interfaces and on `TimeProvider`.
   Controllers only translate HTTP ↔ service calls. No `IOptions`.
-- Auth: cookie-based with policies `Admin` (admin cookie + role claim), `Issuer` (admin, or issuer cookie; the
-  controller checks the device's stage),
-  `Juror` (juror cookie + a database check that the juror exists and the contest is open) and `Voter` (voter cookie;
-  the services check the stage).
-  CSRF: SameSite cookies plus a required `X-JuryVote` header on unsafe API requests.
+- Auth: policies `Admin` (Keycloak bearer access token; role claim from the token), `Issuer` (admin
+  bearer, or issuer cookie; the controller checks the device's stage),
+  `Juror` (juror cookie + a database check that the juror exists and the contest is open) and `Voter`
+  (voter cookie; the services check the stage).
+  Admin sign-in is Keycloak OIDC in the browser (see `docs/auth-migration.md`); the API itself is
+  bearer-only for admins. Juror/voter/issuer remain app-issued session cookies.
+  CSRF: a required `X-JuryVote` header on unsafe API requests (same-origin cookies add SameSite).
 - API requests from the frontend time out after 15 s and then count as connection errors.
 - **Concurrency:** a vote is written by one statement that also checks the limits (one vote per voter and team by
   primary key; an option on at most its count of teams; the stage open and before its closing time), so parallel

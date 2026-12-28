@@ -81,8 +81,12 @@ async function tryBallot() {
     return true
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
-      await loadResult()
-      return true
+      try {
+        await loadResult()
+        return true
+      } catch {
+        return false // transient result failure: redeem shows its error state (with retry)
+      }
     }
     return false
   }
@@ -135,8 +139,12 @@ async function load() {
 async function loadResult() {
   try {
     result.value = await api.get<VoterResult>('/api/public/result')
-  } catch {
-    result.value = null // cookie expired or result unavailable: thank-you screen
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404)) {
+      result.value = null // session ended or result unavailable: thank-you screen
+    } else {
+      throw e // transient (chaos/network): stay on the ballot, the poll retries (409 → loadResult again)
+    }
   }
   mode.value = 'result'
 }

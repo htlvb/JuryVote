@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import JuryView from './views/jury/JuryView.vue'
+import { keycloak, keycloakReady, signIn } from './keycloak'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -31,4 +32,15 @@ export const router = createRouter({
     { path: '/v', component: () => import('./views/public/VoterView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+})
+
+// Only the admin area needs a Keycloak identity; voter, juror and issuer devices keep their app
+// sessions and never see the login. The guard waits for the adapter (it processes a sign-in
+// callback from the URL) and sends the browser to Keycloak when there is no session yet.
+router.beforeEach(async (to) => {
+  if (!to.path.startsWith('/admin')) return true
+  await keycloakReady
+  if (keycloak.authenticated) return true
+  signIn()
+  return false // the browser is on its way to Keycloak
 })

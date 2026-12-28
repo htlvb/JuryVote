@@ -8,12 +8,10 @@ open Microsoft.AspNetCore.WebUtilities
 open JuryVote.Core
 
 module Schemes =
-    /// Cookie for admins, issued after a Keycloak sign-in.
+    /// Bearer scheme: Keycloak access tokens sent as `Authorization: Bearer` (admin UI, MCP server, CI).
+    /// The only scheme for admin routes; the browser obtains its token via keycloak-js (PKCE).
     [<Literal>]
-    let Admin = "AdminCookie"
-
-    [<Literal>]
-    let Oidc = "Keycloak"
+    let Bearer = "KeycloakBearer"
 
     /// Cookie for jury devices: carries the juror id; valid for one day.
     [<Literal>]

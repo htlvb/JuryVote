@@ -18,7 +18,7 @@
 import { test, expect } from '@playwright/test'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { adminApi, adminContext, deviceContext } from '../helpers/state'
-import { UI, clickErrorRetries, performUntil, setDateTimeLocal, waitFor } from '../helpers/ui'
+import { UI, clickErrorRetries, performUntil, setDateTimeLocal, uiContestId, waitFor } from '../helpers/ui'
 
 // ---------------------------------------------------------------------------
 // Scenario data
@@ -26,6 +26,16 @@ import { UI, clickErrorRetries, performUntil, setDateTimeLocal, waitFor } from '
 
 const RUN_ID = `${Date.now().toString(36)}`
 const CONTEST_NAME = `Abend der Ideen ${RUN_ID}`
+
+/**
+ * Which of the same-named contests to keep when chaos duplicated the create: the one the UI edits — its URL
+ * is the ground truth (the contest list sorts newest-first, so `matches[0]` is the duplicate, not the UI's
+ * contest; deleting the UI's contest cascades its teams and stages away). Falls back to the lowest id.
+ */
+function keptContestId(page: Page, matches: { id: number }[]): number {
+  const uiId = uiContestId(page)
+  return uiId !== undefined && matches.some((c) => c.id === uiId) ? uiId : Math.min(...matches.map((c) => c.id))
+}
 
 const TEAMS = [
   { title: 'Sonnenblume', subtitle: 'Ann & Bob' },
@@ -114,9 +124,10 @@ test('creates the contest with six teams and four phases', async () => {
       const list = (await adminApi.get('/api/admin/contests')) as any[]
       const matches = list.filter((c) => c.name === CONTEST_NAME)
       if (matches.length === 0) throw new Error('contest not created')
-      // Chaos may duplicate the create on a lost response: keep one.
-      for (const extra of matches.slice(1)) await adminApi.delete(`/api/admin/contests/${extra.id}`)
-      S.contestId = matches[0].id
+      // Chaos may duplicate the create on a lost response: keep the one the UI edits.
+      const keepId = keptContestId(page, matches)
+      for (const other of matches) if (other.id !== keepId) await adminApi.delete(`/api/admin/contests/${other.id}`)
+      S.contestId = keepId
     },
   )
 
@@ -179,8 +190,10 @@ test('creates the contest with six teams and four phases', async () => {
       const list = (await adminApi.get('/api/admin/contests')) as any[]
       const matches = list.filter((c) => c.name === CONTEST_NAME)
       if (matches.length === 0) return false
-      for (const extra of matches.slice(1)) await adminApi.delete(`/api/admin/contests/${extra.id}`)
-      S.contestId = matches[0].id
+      // Same pinning as above: a duplicate may have landed late (a chaos-delayed create still in flight).
+      const keepId = keptContestId(page, matches)
+      for (const other of matches) if (other.id !== keepId) await adminApi.delete(`/api/admin/contests/${other.id}`)
+      S.contestId = keepId
 
       const c = await contest()
       const first = new Map<string, any>()
@@ -234,11 +247,30 @@ async function joinJuryDevice(stageId: number, expectedJurors: number): Promise<
   return page
 }
 
-/** A GET from a device's own session (its cookies), via the Vite proxy. Chaos may break it: callers retry. */
+const CHAOS_RETRYABLE = new Set([408, 429, 500, 502, 503, 504])
+
+/**
+ * A GET from a device's own session (its cookies), via the Vite proxy. Chaos-injected failures
+ * (5xx, 429, network errors) are retried until a deadline — the same semantics as the API client —
+ * so callers can use the answer directly; deterministic failures (4xx other than 408/429) throw.
+ */
 async function deviceGet(page: Page, path: string): Promise<any> {
-  const res = await page.request.get(path)
-  if (!res.ok()) throw new Error(`GET ${path} → ${res.status()}`)
-  return res.json()
+  const deadline = Date.now() + 120_000
+  let last: unknown
+  for (;;) {
+    let retryable = false
+    try {
+      const res = await page.request.get(path)
+      if (res.ok()) return await res.json()
+      last = new Error(`GET ${path} → ${res.status()}`)
+      retryable = CHAOS_RETRYABLE.has(res.status())
+    } catch (e) {
+      last = e // page.request throws on network failure: retryable, like the API client
+      retryable = true
+    }
+    if (!retryable || Date.now() > deadline) throw last
+    await new Promise((r) => setTimeout(r, 500))
+  }
 }
 
 /** The current device's jury votes, as the server stores them for this device's juror session. */

@@ -7,7 +7,7 @@ open System.Threading.RateLimiting
 open System.Threading.Tasks
 open Microsoft.AspNetCore.Authentication
 open Microsoft.AspNetCore.Authentication.Cookies
-open Microsoft.AspNetCore.Authentication.OpenIdConnect
+open Microsoft.AspNetCore.Authentication.JwtBearer
 open Microsoft.AspNetCore.Authorization
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.DataProtection
@@ -50,6 +50,53 @@ type KeycloakSettings =
 [<Literal>]
 let CsrfHeader = "X-JuryVote"
 
+/// Configures the JWT bearer scheme that validates Keycloak access tokens (`Authorization: Bearer`).
+/// Keycloak puts realm/client roles into the *access* token as nested JSON (realm_access.roles), which
+/// the JWT handler doesn't flatten into claims; OnTokenValidated re-extracts them with keycloakRoles.
+/// Audience validation is off: Keycloak access tokens carry aud="account" (an internal client), not the
+/// app's client id, so the azp/roles checks below are what identify the caller.
+let addBearerScheme (services: IServiceCollection) (keycloak: KeycloakSettings) =
+    services
+        .AddAuthentication()
+        .AddJwtBearer(
+            Schemes.Bearer,
+            fun o ->
+                o.RequireHttpsMetadata <- keycloak.RequireHttpsMetadata
+                o.Authority <- keycloak.Authority
+                o.MapInboundClaims <- false
+                o.TokenValidationParameters.NameClaimType <- ClaimNames.Name
+                o.TokenValidationParameters.RoleClaimType <- ClaimNames.Role
+                o.TokenValidationParameters.ValidateAudience <- false
+
+                o.Events.OnAuthenticationFailed <-
+                    fun ctx ->
+                        eprintfn $"Bearer authentication failed: {ctx.Exception.Message}"
+                        Task.CompletedTask
+
+                o.Events.OnTokenValidated <-
+                    fun ctx ->
+                        match ctx.Principal.Identity with
+                        | :? ClaimsIdentity as identity ->
+                            let existing =
+                                identity.FindAll ClaimNames.Role |> Seq.map _.Value |> Set.ofSeq
+
+                            // Keycloak nests roles under realm_access/resource_access; the JWT handler
+                            // doesn't flatten them into claims, so re-extract from the raw token.
+                            let accessToken =
+                                match ctx.SecurityToken with
+                                | :? Microsoft.IdentityModel.JsonWebTokens.JsonWebToken as j -> j.EncodedToken
+                                | :? System.IdentityModel.Tokens.Jwt.JwtSecurityToken as j -> j.RawData
+                                | _ -> ""
+
+                            for role in keycloakRoles keycloak.ClientId accessToken do
+                                if not (existing.Contains role) then
+                                    identity.AddClaim(Claim(ClaimNames.Role, role))
+                        | _ -> ()
+
+                        Task.CompletedTask
+        )
+    |> ignore
+
 /// API calls get status codes instead of redirects.
 let apiStatusInsteadOfRedirect (options: CookieAuthenticationOptions) =
     options.Events.OnRedirectToLogin <-
@@ -65,17 +112,6 @@ let apiStatusInsteadOfRedirect (options: CookieAuthenticationOptions) =
 let addAuth (services: IServiceCollection) (keycloak: KeycloakSettings) =
     services
         .AddAuthentication(Schemes.Juror)
-        .AddCookie(
-            Schemes.Admin,
-            fun o ->
-                o.Cookie.Name <- "juryvote.admin"
-                o.Cookie.HttpOnly <- true
-                o.Cookie.SameSite <- SameSiteMode.Lax
-                o.Cookie.SecurePolicy <- CookieSecurePolicy.SameAsRequest
-                o.ExpireTimeSpan <- TimeSpan.FromHours 12.0
-                o.SlidingExpiration <- true
-                apiStatusInsteadOfRedirect o
-        )
         .AddCookie(
             Schemes.Juror,
             fun o ->
@@ -112,56 +148,6 @@ let addAuth (services: IServiceCollection) (keycloak: KeycloakSettings) =
                 o.SlidingExpiration <- false
                 apiStatusInsteadOfRedirect o
         )
-        .AddOpenIdConnect(
-            Schemes.Oidc,
-            fun o ->
-                o.SignInScheme <- Schemes.Admin
-                o.SignOutScheme <- Schemes.Admin
-                o.Authority <- keycloak.Authority
-                o.ClientId <- keycloak.ClientId
-                o.ClientSecret <- keycloak.ClientSecret
-                o.RequireHttpsMetadata <- keycloak.RequireHttpsMetadata
-                o.ResponseType <- "code"
-                // Default would be form_post: a cross-site POST that doesn't carry the Lax correlation cookie.
-                o.ResponseMode <- "query"
-                o.UsePkce <- true
-                o.MapInboundClaims <- false
-                o.GetClaimsFromUserInfoEndpoint <- true
-                o.Scope.Clear()
-
-                for scope in [ "openid"; "profile"; "email" ] do
-                    o.Scope.Add scope
-
-                o.TokenValidationParameters.NameClaimType <- ClaimNames.Name
-                o.TokenValidationParameters.RoleClaimType <- ClaimNames.Role
-                // The callback is a top-level GET (response_mode=query), so Lax cookies suffice and work over http in development.
-                o.CorrelationCookie.SameSite <- SameSiteMode.Lax
-                o.CorrelationCookie.SecurePolicy <- CookieSecurePolicy.SameAsRequest
-                o.NonceCookie.SameSite <- SameSiteMode.Lax
-                o.NonceCookie.SecurePolicy <- CookieSecurePolicy.SameAsRequest
-                // Only the ID token is kept (needed for the Keycloak logout); access and refresh tokens aren't.
-                o.SaveTokens <- true
-
-                o.Events.OnTokenValidated <-
-                    fun ctx ->
-                        match ctx.Principal.Identity with
-                        | :? ClaimsIdentity as identity ->
-                            let existing =
-                                identity.FindAll ClaimNames.Role |> Seq.map _.Value |> Set.ofSeq
-
-                            for role in keycloakRoles keycloak.ClientId ctx.TokenEndpointResponse.AccessToken do
-                                if not (existing.Contains role) then
-                                    identity.AddClaim(Claim(ClaimNames.Role, role))
-                        | _ -> ()
-
-                        Task.CompletedTask
-
-                o.Events.OnTicketReceived <-
-                    fun ctx ->
-                        let idTokens = ctx.Properties.GetTokens() |> Seq.filter (fun t -> t.Name = "id_token")
-                        ctx.Properties.StoreTokens idTokens
-                        Task.CompletedTask
-        )
     |> ignore
 
     services
@@ -169,14 +155,14 @@ let addAuth (services: IServiceCollection) (keycloak: KeycloakSettings) =
         .AddPolicy(
             Policies.Admin,
             fun p ->
-                p.AddAuthenticationSchemes(Schemes.Admin).RequireAuthenticatedUser().RequireClaim(ClaimNames.Role, keycloak.AdminRole)
+                p.AddAuthenticationSchemes(Schemes.Bearer).RequireAuthenticatedUser().RequireClaim(ClaimNames.Role, keycloak.AdminRole)
                 |> ignore
         )
         .AddPolicy(
             Policies.Issuer,
             fun p ->
                 p
-                    .AddAuthenticationSchemes(Schemes.Admin, Schemes.Issuer)
+                    .AddAuthenticationSchemes(Schemes.Bearer, Schemes.Issuer)
                     .RequireAssertion(fun ctx ->
                         ctx.User.HasClaim(ClaimNames.Role, keycloak.AdminRole)
                         || (tryIssuerStageId ctx.User).IsSome)
@@ -301,6 +287,7 @@ let main args =
     | path -> builder.Services.AddDataProtection().PersistKeysToFileSystem(IO.DirectoryInfo path) |> ignore
 
     addAuth builder.Services (KeycloakSettings.Read config)
+    addBearerScheme builder.Services (KeycloakSettings.Read config)
     addRateLimits builder.Services (config.GetValue("RateLimiting:RedeemRequestsPerMinute", 300))
     builder.Services.AddControllers() |> ignore
 

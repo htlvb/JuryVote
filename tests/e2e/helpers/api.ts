@@ -36,26 +36,32 @@ async function sleep(ms: number): Promise<void> {
 export interface ApiOptions {
   /** Base URL of the API, e.g. http://localhost:5080 */
   baseUrl?: string
-  /** Cookie header value (e.g. the admin cookie) */
-  cookie?: string
+  /**
+   * Bearer token, or a provider for one. Keycloak access tokens are short-lived and the suite outlives
+   * them: with a provider, a 401 drops the cached token so the next attempt resolves a fresh one.
+   */
+  bearer?: string | (() => string | Promise<string>)
   /** Extra attempts beyond the first; each retry waits backoff * 2^n (+ jitter). */
   maxAttempts?: number
 }
 
 export class Api {
   private baseUrl: string
-  private cookie?: string
+  private bearer?: string | (() => string | Promise<string>)
+  private cachedBearer?: string
   private maxAttempts: number
 
   constructor(options: ApiOptions = {}) {
     this.baseUrl = options.baseUrl ?? process.env.API_BASE ?? 'http://localhost:5080'
-    this.cookie = options.cookie
+    this.bearer = options.bearer
     this.maxAttempts = options.maxAttempts ?? 10
   }
 
-  withCookie(cookie: string | undefined): Api {
-    const clone = new Api({ baseUrl: this.baseUrl, cookie, maxAttempts: this.maxAttempts })
-    return clone
+  /** The bearer token: a static value, or a provider's (cached until a 401 invalidates it). */
+  private async authToken(): Promise<string | undefined> {
+    if (typeof this.bearer !== 'function') return this.bearer
+    this.cachedBearer ??= await this.bearer()
+    return this.cachedBearer
   }
 
   async get<T = unknown>(path: string): Promise<T> {
@@ -81,7 +87,8 @@ export class Api {
       attempt++
       try {
         const headers: Record<string, string> = { 'X-JuryVote': 'e2e' }
-        if (this.cookie) headers.Cookie = this.cookie
+        const token = await this.authToken()
+        if (token) headers.Authorization = `Bearer ${token}`
         if (body !== undefined) headers['Content-Type'] = 'application/json'
 
         const response = await fetch(this.baseUrl + path, {
@@ -99,7 +106,11 @@ export class Api {
               ? String((json as { error: unknown }).error)
               : `HTTP ${response.status}`
           const ex = new ApiException(response.status, `${method} ${path} → ${response.status}: ${message}`, json)
-          if (attempt >= this.maxAttempts || !isRetryable(ex)) throw ex
+          // A 401 from an authenticated client means the bearer token expired: drop the cache so the
+          // next attempt resolves a fresh one (bounded by maxAttempts like any retryable failure).
+          const expired = ex.status === 401 && typeof this.bearer === 'function'
+          if (expired) this.cachedBearer = undefined
+          if (attempt >= this.maxAttempts || (!expired && !isRetryable(ex))) throw ex
           // fall through to backoff
         } else {
           return json as T

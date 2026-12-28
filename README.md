@@ -3,16 +3,18 @@
 Jury members score pitches on their phones; organizers manage contests, unlock jury devices by scanning a QR code,
 follow the results live, and present the final ranking.
 
-Requirements and decisions: [docs/requirements.md](docs/requirements.md).
+Requirements and decisions: [docs/requirements.md](docs/requirements.md); the auth migration
+(cookies → Keycloak bearer tokens): [docs/auth-migration.md](docs/auth-migration.md).
 
 ## Structure
 
 ```
 src/JuryVote.Core     domain, pure scoring (Scoring.fs), services + the small interfaces they depend on
 src/JuryVote.Data     SQLite stores (Dapper), DDL scripts (Sql/NNNN_*.sql), migration runner
-src/JuryVote.Api      ASP.NET Core controllers, cookie auth + policies, Keycloak OIDC, composition root
+src/JuryVote.Api      ASP.NET Core controllers, auth policies (Keycloak bearer for admins), composition root
 tests/JuryVote.Tests  Expecto tests (scoring; services against in-memory SQLite)
 frontend              Vue 3 + TypeScript + Vite
+mcp                   MCP server (stdio) that drives the API with a Keycloak device-flow login
 dev                   Keycloak for development (docker compose)
 ```
 
@@ -79,14 +81,17 @@ It is never active outside Development.
 |---|---|
 | `ConnectionStrings:JuryVote` | SQLite connection string, default `Data Source=juryvote.db`. Relative paths are resolved against the API folder; development uses `../../data/juryvote.db` (outside the project, so `dotnet watch` ignores it) |
 | `Keycloak:Authority` | Realm URL, e.g. `https://sso.example.com/realms/juryvote` |
-| `Keycloak:ClientId` / `Keycloak:ClientSecret` | Confidential client with the standard flow |
+| `Keycloak:ClientId` / `Keycloak:ClientSecret` | Confidential client (`juryvote`): validates bearer tokens and supplies the role list for the API; also the client the MCP server and CI use (device / password grant) |
 | `Keycloak:AdminRole` | Role required for the admin UI (realm or client role), default `juryvote-admin` |
 | `Keycloak:RequireHttpsMetadata` | `true` except for local development |
 | `DataProtection:KeysPath` | Directory for the cookie encryption keys; set it so sessions survive restarts (Docker: `/data/keys`) |
 | `RateLimiting:RedeemRequestsPerMinute` | Public voting codes and join QR codes redeemed per client IP and minute, default 300. Visitors and jurors on the venue Wi-Fi may share one IP |
 | `ForwardedHeaders:Enabled` | `true` behind a reverse proxy that sets `X-Forwarded-For/-Proto` (trusts any proxy) |
 
-Keycloak client: redirect URI `https://<host>/signin-oidc`, post-logout redirect URI `https://<host>/*`.
+Keycloak clients (see [docs/auth-migration.md](docs/auth-migration.md)): the browser signs in through the
+public client `juryvote-web` (redirect URI = the UI's origin, e.g. `https://<host>/*` in production);
+the confidential `juryvote` client validates API bearer tokens and serves the MCP device flow and CI
+password grant (its realm entry enables `oauth2.device.authorization.grant.enabled`).
 
 ## Production
 

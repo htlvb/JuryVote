@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, ApiError } from '../../api'
+import { signOut } from '../../keycloak'
 import logo from '../../assets/logo.svg'
 import ErrorBar from '../../components/ErrorBar.vue'
 import LoadingBar from '../../components/LoadingBar.vue'
@@ -36,7 +37,7 @@ onMounted(loadMe)
       </nav>
       <span v-if="name" class="user">
         <span class="muted">{{ name }}</span>
-        <a href="/auth/logout">Abmelden</a>
+        <a href="#" @click.prevent="signOut">Abmelden</a>
       </span>
     </header>
 
@@ -44,7 +45,7 @@ onMounted(loadMe)
       <div v-if="forbidden" class="card">
         <h1>Kein Zugriff</h1>
         <p>Diesem Konto fehlt die Rolle <code>juryvote-admin</code>.</p>
-        <a href="/auth/logout">Abmelden</a>
+        <a href="#" @click.prevent="signOut">Abmelden</a>
       </div>
       <ErrorBar v-else-if="error" :message="`Die Anmeldung konnte nicht geprüft werden: ${error}`" :retry="loadMe" />
       <RouterView v-else-if="name" />

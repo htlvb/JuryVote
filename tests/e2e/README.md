@@ -1,8 +1,8 @@
 # JuryVote end-to-end acceptance test
 
 A single serial Playwright suite that walks the full contest lifecycle against the real stack:
-fresh database, chaos engineering on, Keycloak login done programmatically (no GUI), real browser
-contexts for admin, jury and visitor devices.
+fresh database, chaos engineering on, real browser contexts for admin, jury and visitor devices —
+the admin context signs in through Keycloak's actual login form, exactly like a human organizer.
 
 ## Run
 
@@ -14,9 +14,9 @@ npx playwright test
 
 Requires the Docker infrastructure the app normally runs against (API :5080, Vite UI :5173,
 Keycloak :8080). `globalSetup.ts` stops the API, deletes `data/juryvote.db`, restarts it with a
-fresh database and chaos enabled, waits for the frontend, and logs the organizer in via the
-Keycloak API (direct access grants) — every run starts from a clean slate, so the suite is
-repeatable back to back. Services are left running afterwards for inspection.
+fresh database and chaos enabled, waits for the frontend, and verifies the organizer's direct grant
+(the API client's token) — every run starts from a clean slate, so the suite is repeatable back to
+back. Services are left running afterwards for inspection.
 
 ## What it covers (tests/acceptance.spec.ts, serial mode)
 
@@ -50,7 +50,8 @@ assertions, already handled in the spec:
 
 ## Layout
 
-- `globalSetup.ts` / `globalTeardown.ts` — fresh DB, chaos on, service startup, Keycloak login.
-- `helpers/` — `api.ts` (chaos-tolerant API client), `keycloak.ts` (programmatic OIDC),
-  `services.ts` (startup/health), `state.ts` (contexts, admin cookie), `ui.ts` (retry helpers).
+- `globalSetup.ts` / `globalTeardown.ts` — fresh DB, chaos on, service startup, grant check.
+- `helpers/` — `api.ts` (chaos-tolerant API client, re-authenticates on 401), `keycloak.ts`
+  (direct grant + the real browser form login), `services.ts` (startup/health),
+  `state.ts` (contexts, admin identity), `ui.ts` (retry helpers).
 - `tests/acceptance.spec.ts` — the five serial lifecycle tests.

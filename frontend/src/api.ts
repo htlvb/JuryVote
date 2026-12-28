@@ -1,3 +1,5 @@
+import { keycloak, signIn } from './keycloak'
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -26,9 +28,27 @@ export function errorMessage(e: unknown): string {
 }
 
 function redirectToLogin(): Promise<never> {
-  const returnUrl = location.pathname + location.search
-  location.href = `/auth/login?returnUrl=${encodeURIComponent(returnUrl)}`
+  signIn() // Keycloak; the browser returns to this page with a token once signed in
   return new Promise<never>(() => {}) // the page is navigating away
+}
+
+/**
+ * The bearer header for admin-scoped calls, refreshing the token silently while the Keycloak SSO
+ * session lives. A stale token is not fatal here: the request 401s and `redirectToLogin` signs in again.
+ */
+async function adminAuthHeaders(): Promise<Record<string, string>> {
+  if (!keycloak.authenticated) return {}
+  try {
+    await keycloak.updateToken(30)
+  } catch {
+    /* the session ended; the request will 401 and lead back to the login */
+  }
+  return keycloak.token ? { Authorization: `Bearer ${keycloak.token}` } : {}
+}
+
+/** Requests that carry the organizer's Keycloak identity (the API's Admin and Issuer policies accept bearer). */
+function needsBearer(url: string): boolean {
+  return url.startsWith('/api/admin') || url.startsWith('/api/issue')
 }
 
 /** A request that takes longer counts as a connection error (it may still reach the server, like a lost response). */
@@ -37,6 +57,7 @@ const timeoutMs = 15000
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'X-JuryVote': '1' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (needsBearer(url)) Object.assign(headers, await adminAuthHeaders())
 
   let res: Response
   try {

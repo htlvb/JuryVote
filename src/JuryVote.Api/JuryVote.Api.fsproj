@@ -9,7 +9,6 @@
     <Compile Include="Dtos.fs" />
     <Compile Include="StageCloser.fs" />
     <Compile Include="Controllers/ApiController.fs" />
-    <Compile Include="Controllers/AuthController.fs" />
     <Compile Include="Controllers/JuryController.fs" />
     <Compile Include="Controllers/AdminController.fs" />
     <Compile Include="Controllers/AdminContestsController.fs" />
@@ -22,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.*" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.*" />
     <!-- Transitive via Microsoft.IdentityModel.*; pinned to a patched version (GHSA-jhxf-6qff-p2jg). -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.*" />
   </ItemGroup>

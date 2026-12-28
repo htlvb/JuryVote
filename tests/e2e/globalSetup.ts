@@ -5,12 +5,10 @@
  * 2. Fresh database: stop any running API, delete data/juryvote.db*, restart the API (migrates at startup).
  * 3. Chaos engineering forced on in appsettings.Development.json (read per request).
  * 4. Frontend dev server up.
- * 5. Programmatic Keycloak login (pure HTTP, no GUI) → admin cookie stored in .auth/admin-cookie.txt
- *    for the spec files (and injectable into browser contexts via context.addCookies).
+ * 5. The organizer's direct grant verified (fail fast on broken credentials); admin browser contexts
+ *    sign in through Keycloak's real login form themselves (see helpers/state.ts).
  */
 
-import { mkdirSync, writeFileSync } from 'fs'
-import { resolve } from 'path'
 import {
   ensureKeycloak,
   ensureApi,
@@ -19,7 +17,7 @@ import {
   deleteDatabase,
   ensureChaosEnabled,
 } from './helpers/services'
-import { ensureDirectGrants, loginAdminCookie } from './helpers/keycloak'
+import { ensureDirectGrants, directGrantToken } from './helpers/keycloak'
 
 export default async function globalSetup(): Promise<void> {
   console.log('[setup] acceptance run starting…')
@@ -37,9 +35,6 @@ export default async function globalSetup(): Promise<void> {
   await ensureFrontend()
   console.log('[setup] frontend ready')
 
-  const adminCookie = await loginAdminCookie()
-  const dir = resolve(__dirname, '.auth')
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(resolve(dir, 'admin-cookie.txt'), adminCookie)
-  console.log('[setup] organizer logged in via Keycloak API, admin cookie stored')
+  await directGrantToken() // fail fast if the organizer login or the grant is broken
+  console.log('[setup] organizer direct grant verified')
 }

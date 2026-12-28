@@ -17,6 +17,12 @@ export function watchDialogs(page: Page): void {
   page.on('dialog', (dialog) => void dialog.accept())
 }
 
+/** The contest id the admin UI currently edits, from its URL — the ground truth for “the” contest. */
+export function uiContestId(page: Page): number | undefined {
+  const m = /\/admin\/contests\/(\d+)/.exec(page.url())
+  return m ? Number(m[1]) : undefined
+}
+
 /** Clicks every visible ErrorBar retry button; chaos failures are expected, so this is routine. */
 export async function clickErrorRetries(page: Page): Promise<void> {
   const buttons = page.locator('.error-bar button')
