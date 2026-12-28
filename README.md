@@ -11,10 +11,10 @@ Requirements and decisions: [docs/requirements.md](docs/requirements.md); the au
 ```
 src/JuryVote.Core     domain, pure scoring (Scoring.fs), services + the small interfaces they depend on
 src/JuryVote.Data     SQLite stores (Dapper), DDL scripts (Sql/NNNN_*.sql), migration runner
-src/JuryVote.Api      ASP.NET Core controllers, auth policies (Keycloak bearer for admins), composition root
+src/JuryVote.Api      ASP.NET Core controllers, auth policies (Keycloak bearer for admins), composition root; also serves MCP natively at /mcp
 tests/JuryVote.Tests  Expecto tests (scoring; services against in-memory SQLite)
 frontend              Vue 3 + TypeScript + Vite
-mcp                   MCP server (stdio) that drives the API with a Keycloak device-flow login
+mcp                   client-side tooling for the API's native /mcp endpoint: smoke test, OAuth PKCE verification
 dev                   Keycloak for development (docker compose)
 ```
 
@@ -40,6 +40,9 @@ In VS Code: run the task **Dev** (the default build task, Ctrl+Shift+B). It also
   camera app.
 - The realm is imported when the Keycloak container is created: after pulling a realm change, recreate it
   (`docker compose up -d --force-recreate`).
+- Agents/MCP: the API serves the 23 admin tools natively at `POST /mcp` (MCP streamable HTTP, JSON-RPC 2.0,
+  stateless) behind the same Keycloak bearer `Admin` policy as the REST admin routes. Agents sign in with
+  OAuth (the harness handles login and token refresh): [mcp/README.md](mcp/README.md).
 
 How joining, voting and the admin pages behave: [docs/requirements.md](docs/requirements.md).
 
@@ -90,8 +93,9 @@ It is never active outside Development.
 
 Keycloak clients (see [docs/auth-migration.md](docs/auth-migration.md)): the browser signs in through the
 public client `juryvote-web` (redirect URI = the UI's origin, e.g. `https://<host>/*` in production);
-the confidential `juryvote` client validates API bearer tokens and serves the MCP device flow and CI
-password grant (its realm entry enables `oauth2.device.authorization.grant.enabled`).
+agents sign in through the public client `juryvote-mcp` (OAuth PKCE, loopback redirect) against the API's
+native `/mcp` endpoint; the confidential client `juryvote` serves the password grant for CI and unattended
+scripts.
 
 ## Production
 
