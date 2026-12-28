@@ -1,0 +1,83 @@
+@startuml architecture
+title JuryVote – components
+
+skinparam componentStyle rectangle
+
+actor "Admin\n(browser)" as Admin
+actor "Jury device\n(juror cookie)" as JurorDevice
+actor "Issuer device\n(issuer cookie)" as IssuerDevice
+actor "Visitor device\n(voter cookie)" as VisitorDevice
+actor "Agent\n(MCP client)" as Agent
+
+cloud "Keycloak\n(OIDC)" as Keycloak {
+}
+
+package "JuryVote API (ASP.NET Core, :5080)" {
+
+  package "Controllers" {
+    [AdminContestsController\nAdminStagesController\n/api/admin/**  (Admin policy)] as AdminCtl
+    [JoinController\n/api/join] as JoinCtl
+    [IssueController\n/api/issue  (Issuer policy)] as IssueCtl
+    [VoterController\n/api/public  (Voter policy)] as VoterCtl
+    [JuryController\n/api/jury  (Juror policy)] as JuryCtl
+    [McpController\n/mcp  (Admin policy)] as McpCtl
+  }
+
+  package "Services (JuryVote.Core)" {
+    [ContestService] as ContestSvc
+    [StageService] as StageSvc
+    [JoinService] as JoinSvc
+    [PublicVotingService] as PublicSvc
+    [VotingService] as VotingSvc
+    [Scoring (pure)] as Scoring
+  }
+
+  [StageCloser\n(every 5 s: closes due stages)] as Closer
+
+  package "Stores (JuryVote.Data, Dapper)" {
+    [Stores.fs] as Stores
+  }
+}
+
+database "SQLite\ndata/juryvote.db" as Db
+
+Admin --> Keycloak : OIDC sign-in\n(role juryvote-admin)
+Keycloak --> Admin : bearer token
+
+AdminCtl --> ContestSvc
+AdminCtl --> StageSvc
+AdminCtl --> JoinSvc
+McpCtl --> ContestSvc : same services,\nin process
+McpCtl --> StageSvc
+McpCtl --> JoinSvc
+
+JoinCtl --> JoinSvc
+IssueCtl --> PublicSvc
+VoterCtl --> PublicSvc
+JuryCtl --> VotingSvc
+
+ContestSvc --> Stores
+StageSvc --> Stores
+JoinSvc --> Stores
+PublicSvc --> Stores
+VotingSvc --> Stores
+Scoring <.. StageSvc : ranking
+
+Closer --> StageSvc
+StageSvc --> Scoring
+
+Stores --> Db : numbered DDL scripts\napplied at startup
+
+note bottom of JoinSvc
+  Join links and access codes:
+  132-bit random tokens,
+  single use, rate-limited
+  per client IP (300/min).
+end note
+
+note bottom of Scoring
+  Team total = Σ weight × criterion average;
+  percent = total / Σ weight × max.
+  Combined rankings weight earlier stages.
+end note
+@enduml

@@ -1,0 +1,55 @@
+@startuml seq-jury-voting
+title JuryVote – jury device joins and scores
+
+autonumber
+
+actor Admin
+participant "Admin browser\n(Vue, Keycloak bearer)" as UI
+participant "JuryVote API" as API
+participant "SQLite" as Db
+actor "Jury device" as Jury
+participant "Ballot\n(/jury)" as BallotUI
+
+== Setup ==
+
+Admin -> UI : create contest, add teams,\nadd a jury stage (name, criteria)
+UI -> API : POST /api/admin/contests\nPOST /api/admin/contests/{id}/stages
+API -> Db : insert; the contest's first stage\nopens right away with all teams
+Admin -> UI : show join QR code ("Jurymitglied verbinden")\n(on a jury stage: only once teams and\ncriteria exist)
+UI -> API : PUT /api/admin/stages/{id}/join-link
+API -> Db : create join_link (132-bit token,\n15 min lifetime; page replaces after 10 min)
+
+== Joining ==
+
+Jury -> API : scan QR → open /i/<token>\n→ POST /api/join (rate-limited per IP)
+API -> Db : redeem link, create juror with the\nfirst free default name ("Jurymitglied n")\nin one transaction
+note right of API : of two devices opening the link\nat once, one joins; a device that\nalready is that stage's juror keeps\nits cookie, the link stays unused
+API --> Jury : juror cookie (1 day) + stage id\n→ /jury
+
+== Voting ==
+
+loop poll every 10 s
+  BallotUI -> API : GET /api/jury/ballot
+  API --> BallotUI : teams, criteria, own scores,\n"now pitching" team
+end
+Jury -> BallotUI : tap a score
+BallotUI -> API : PUT /api/jury/votes {teamId, criterionId, score}
+API -> Db : save; one statement also checks\nthe stage is open and before its\nclosing time
+note right of BallotUI : only failed saves are marked\n("Bewertung 4 nicht gespeichert")\nwith "Erneut versuchen"; tapping\na score again retries
+Admin -> UI : set "now pitching" (per team button)
+UI -> API : PUT /api/admin/stages/{id}/current-team
+note right of BallotUI : the ballot selects the "now pitching"\nteam when it changes
+Admin -> UI : rename / remove jurors
+UI -> API : PUT /api/admin/stages/{id}/jurors/{jurorId}/name\nDELETE /api/admin/stages/{id}/jurors/{jurorId}
+
+== Closing ==
+
+Admin -> UI : "Close stage" (or closing time reached)
+UI -> API : POST /api/admin/stages/{id}/close
+API -> Db : write lock; apply advancement rule\n(all / top N / min points / min %,\nties at the cut-off advance);\nopen the next stage with those teams,\nor end the contest
+Jury -> BallotUI : next poll: stage closed
+BallotUI --> Jury : "scan a QR code" screen\n(juror cookie of a closed stage\nstops working)
+Admin -> UI : presentation (closed stages only)
+UI -> API : GET /api/admin/stages/{id}/presentation
+
+@enduml

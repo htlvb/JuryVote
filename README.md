@@ -4,7 +4,8 @@ Jury members score pitches on their phones; organizers manage contests, unlock j
 follow the results live, and present the final ranking.
 
 Requirements and decisions: [docs/requirements.md](docs/requirements.md); the auth migration
-(cookies → Keycloak bearer tokens): [docs/auth-migration.md](docs/auth-migration.md).
+(cookies → Keycloak bearer tokens): [docs/auth-migration.md](docs/auth-migration.md). UML diagrams
+(domain model, stage lifecycle, architecture, voting flows): [docs/diagrams/](docs/diagrams/).
 
 ## Structure
 

@@ -1,0 +1,64 @@
+@startuml seq-public-voting
+title JuryVote – from contest creation to the first public vote
+
+autonumber
+
+actor Admin
+participant "Admin browser\n(Vue, Keycloak bearer)" as UI
+participant "JuryVote API" as API
+participant "SQLite" as Db
+actor "Issuer device" as Issuer
+participant "Issuer screen\n(/issue/<stage>)" as IssueUI
+actor Visitor
+participant "Voting screen\n(/v/<code>)" as VoteUI
+
+== Setup (admin, Keycloak sign-in) ==
+
+Admin -> UI : open /admin, sign in via Keycloak
+UI -> API : POST /api/admin/contests {name, teams, stages}\n(bearer, Admin policy)
+API -> Db : insert contest (+ teams, stages)
+Admin -> UI : edit teams
+UI -> API : PUT /api/admin/contests/{id}/teams
+Admin -> UI : add a public stage
+UI -> API : POST /api/admin/contests/{id}/stages\n(default vote options)
+note right of API : the contest's first stage opens\nright away with all teams\n(Planned → Open)
+
+== Joining the stage (one-time QR link) ==
+
+Admin -> UI : show join QR code on the stage page
+UI -> API : PUT /api/admin/stages/{id}/join-link
+API -> Db : create join_link (132-bit token, 15 min)\n(page replaces it after 10 min; polls every 2 s)
+Issuer -> API : open /i/<token> → POST /api/join\n(rate-limited per IP)
+API -> Db : redeem link (single use)
+API --> Issuer : issuer cookie (1 day) + stage id
+Issuer -> IssueUI : /issue/<stage>
+IssueUI -> API : PUT /api/issue/stages/{id}/screens/{screenId}\n{slots: 1|2|4}
+API -> Db : create N single-use access codes\nfor this screen and slot
+IssueUI -> API : GET /api/issue/stages/{id}\n(poll every 2 s: redeemed count)
+
+== First public vote ==
+
+Visitor -> VoteUI : scan a code QR → /v/<code>
+VoteUI -> API : POST /api/public/redeem {code}\n(rate-limited per IP)
+API -> Db : mark code redeemed, create voter\n(one transaction)
+API --> VoteUI : voter cookie\n(until closing time + 1 h)
+VoteUI -> API : GET /api/public/ballot
+API --> VoteUI : stage, teams, options,\nremaining counts per option
+Visitor -> VoteUI : tap an option on a team
+VoteUI -> API : PUT /api/public/votes {teamId, optionId}\n(saves sent one after another)
+API -> Db : one statement: check stage open,\nbefore closing time, option count\n→ Saved / LimitReached / NotTakingVotes
+note right of VoteUI : failed saves are marked "Nicht\ngespeichert" and the ballot reloaded
+
+== Closing ==
+
+alt closed manually
+  Admin -> UI : "Close stage"
+  UI -> API : POST /api/admin/stages/{id}/close
+else closing time reached
+  API -> API : StageCloser (every 5 s)\ncloses the stage at its closing time
+end
+API -> Db : write lock; count advancing teams\nunder the lock; close stage; drop\nunredeemed codes; open next stage\n(or end the contest)
+VoteUI -> API : GET /api/public/result\n(after closing)
+API --> VoteUI : ranking with points\n(if the stage's result is public)
+
+@enduml

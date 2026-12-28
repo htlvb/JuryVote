@@ -1,0 +1,156 @@
+@startuml domain
+title JuryVote – domain model
+
+skinparam classAttributeIconSize 0
+
+hide <<enum>> circle
+
+enum StageKind {
+  Jury
+  Public
+}
+
+enum StageStatus {
+  Planned
+  Open
+  Running
+  Closed
+}
+
+enum Advancement {
+  AllTeams
+  TopN (n)
+  MinPoints (x)
+  MinPercent (x)
+}
+
+class Contest {
+  Id : int64
+  Name : string
+  CreatedAt : DateTimeOffset
+  EndedAt : DateTimeOffset option
+  --
+  IsOpen : bool
+}
+
+class Team {
+  Id : int64
+  Title : string
+  Subtitle : string
+  SortOrder : int
+}
+
+class Stage {
+  Id : int64
+  ContestId : int64
+  Position : int (1-based)
+  Name : string
+  Kind : StageKind
+  ClosesAt : DateTimeOffset option
+  Advancement : Advancement
+  OpenedAt : DateTimeOffset option
+  ClosedAt : DateTimeOffset option
+  CurrentTeamId : int64 option
+  PublicResults : bool
+  HasParticipants : bool
+  --
+  Status : StageStatus
+  IsCurrent : bool
+}
+
+class Criterion <<jury stage>> {
+  Id : int64
+  Name : string
+  Description : string
+  Weight : float (> 0)
+  MinScore : int
+  MaxScore : int
+  SortOrder : int
+}
+
+class VoteOption <<public stage>> {
+  Id : int64
+  Name : string
+  Points : int (> 0)
+  MaxCount : int (> 0)
+  SortOrder : int
+}
+
+class Juror {
+  Id : int64
+  Name : string
+  CreatedAt : DateTimeOffset
+}
+
+class Vote <<value object>> {
+  JurorId : int64
+  TeamId : int64
+  CriterionId : int64
+  Score : int
+  --
+  PK (JurorId, TeamId, CriterionId)
+}
+
+class Voter <<public stage>> {
+  Id : int64
+  CreatedAt : DateTimeOffset
+}
+
+class PublicVote <<value object>> {
+  VoterId : int64
+  TeamId : int64
+  OptionId : int64
+  --
+  PK (VoterId, TeamId)
+}
+
+class JoinLink <<one-time QR token>> {
+  Id : int64
+  Token : string (132 bit)
+  StageId : int64
+  CreatedAt : DateTimeOffset
+  RedeemedAt : DateTimeOffset option
+}
+
+class AccessCode <<single-use, issuing screen>> {
+  Code : string (PK)
+  StageId : int64
+  ScreenId : string
+  Slot : int
+  IssuedAt : DateTimeOffset
+  IssuedBy : string
+  RedeemedAt : DateTimeOffset option
+  VoterId : int64 option
+}
+
+note right of Contest
+  A contest is a sequence of stages.
+  Exactly one stage is current
+  (Open or Running) at a time.
+end note
+
+Contest "1" *-- "0..*" Team : pitch order
+Contest "1" *-- "0..*" Stage : position order
+
+Stage "1" *-- "0..*" Criterion : jury stage
+Stage "1" *-- "0..*" VoteOption : public stage
+Stage "1" *-- "0..*" Juror
+Stage "1" *-- "0..*" Voter
+Stage "1" o-- "0..*" JoinLink
+Stage "1" o-- "0..*" AccessCode
+
+Stage "0..*" - "0..*" Team : stage_team\n(teams of a stage)
+Stage "0..*" o--> "0..*" Stage : stage_weight\n(combined ranking, %)
+
+Juror "1" o-- "0..*" Vote
+Team "1" o-- "0..*" Vote
+Criterion "1" o-- "0..*" Vote
+
+Voter "1" o-- "0..*" PublicVote
+Team "1" o-- "0..*" PublicVote
+VoteOption "1" o-- "0..*" PublicVote
+
+AccessCode "0..1" o-- "0..1" Voter : redeemed by
+
+JoinLink ..> StageKind : stage kind decides\nwhat the device becomes
+@enduml

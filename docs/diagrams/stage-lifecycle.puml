@@ -1,0 +1,52 @@
+@startuml stage-lifecycle
+title JuryVote – stage lifecycle (and contest states)
+
+skinparam state {
+  BackgroundColor<<locked>> #F5F5F5
+}
+
+state "Contest: open (EndedAt = null)" as ContestOpen
+state "Contest: ended / archived (EndedAt set,\nread-only, can be duplicated)" as ContestEnded
+
+ContestOpen --> ContestEnded : last stage closed
+
+state Stage {
+  state Planned <<locked>>
+  state Open
+  state Running <<locked>>
+  state Closed <<locked>>
+
+  [*] --> Planned : stage added\n(before its predecessor closes)
+  Planned --> Open : previous stage closes\n(this stage is next)
+  Open --> Running : first juror or voter joins
+  Running --> Open : last juror removed\n(jury stage)
+  Open --> Closed : closed manually, or\nclosing time reached
+  Running --> Closed : closed manually, or\nclosing time reached
+  Closed --> [*]
+}
+
+note right of Open
+  Structure changeable: teams (stage 1),
+  criteria ranges, vote option points/counts,
+  closing mode. No participants yet.
+end note
+
+note right of Running
+  Structure locked: no new criteria,
+  no score range changes, no option
+  point/count changes, no closing mode change.
+  Names/descriptions/weights still editable.
+end note
+
+note left of Closed
+  Closing applies the advancement rule
+  (all / top N / min points / min %;
+  ties at the cut-off all advance) and opens
+  the next stage with the advancing teams.
+  Unredeemed access codes are dropped.
+  Juror cookies of the stage stop working.
+  Closed stages can't be reopened.
+end note
+
+hide empty description
+@enduml
