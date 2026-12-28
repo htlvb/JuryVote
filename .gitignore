@@ -19,6 +19,5 @@ playwright/.cache/
 .idea/
 .vs/
 *.user
-# OpenCode project config (machine-local MCP server paths, see mcp/README.md)
-opencode.json
+# OpenCode local state
 .opencode/

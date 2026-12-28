@@ -36,7 +36,7 @@ OAuth is the intended path — the harness opens the Keycloak login page on firs
 itself:
 
 ```jsonc
-// opencode.json (machine-local, gitignored)
+// opencode.json (tracked in the repo)
 {
   "mcp": {
     "servers": {
