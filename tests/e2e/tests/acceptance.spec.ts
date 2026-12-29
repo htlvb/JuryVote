@@ -553,7 +553,14 @@ async function saveOptions(
 async function closeStageViaUi(page: Page, stageId: number, verify: () => Promise<void>): Promise<void> {
   await performUntil(
     page,
-    () => page.locator('button.danger').filter({ hasText: 'Phase abschließen' }).click(),
+    async () => {
+      // Only click while the page still edits the intended stage. A successful close navigates to the next
+      // stage, whose header carries an identical „Phase abschließen" button: a blind retry there would
+      // close the wrong stage. (verify() can fail right after the click while the close is still in
+      // flight, so the retry loop does run again — this guard is what makes it safe.)
+      if (!new RegExp(`/admin/stages/${stageId}(?:[/?#]|$)`).test(page.url())) return
+      await page.locator('button.danger').filter({ hasText: 'Phase abschließen' }).click()
+    },
     verify,
     120_000,
   )
