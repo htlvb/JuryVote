@@ -84,17 +84,17 @@ It is never active outside Development.
 |---|---|
 | `ConnectionStrings:JuryVote` | SQLite connection string, default `Data Source=juryvote.db`. Relative paths are resolved against the API folder; development uses `../../data/juryvote.db` (outside the project, so `dotnet watch` ignores it) |
 | `Keycloak:Authority` | Realm URL, e.g. `https://sso.example.com/realms/juryvote` |
-| `Keycloak:ClientId` / `Keycloak:ClientSecret` | Confidential client (`juryvote`): validates bearer tokens and supplies the role list for the API; also the client the MCP server and CI use (device / password grant) |
+| `Keycloak:ClientId` / `Keycloak:ClientSecret` | Single public client `juryvote` (browser, agents, CI): the API reads its role list from `resource_access.<ClientId>`; `ClientSecret` must be non-empty but is unused for a public client — any placeholder |
 | `Keycloak:AdminRole` | Role required for the admin UI (realm or client role), default `juryvote-admin` |
 | `Keycloak:RequireHttpsMetadata` | `true` except for local development |
 | `DataProtection:KeysPath` | Directory for the cookie encryption keys; set it so sessions survive restarts (Docker: `/data/keys`) |
 | `RateLimiting:RedeemRequestsPerMinute` | Public voting codes and join QR codes redeemed per client IP and minute, default 300. Visitors and jurors on the venue Wi-Fi may share one IP |
 | `ForwardedHeaders:Enabled` | `true` behind a reverse proxy that sets `X-Forwarded-For/-Proto` (trusts any proxy) |
 
-Keycloak clients: the browser signs in through the public client `juryvote-web` (redirect URI = the UI's
-origin, e.g. `https://<host>/*` in production); agents sign in through the public client `juryvote-mcp`
-(OAuth PKCE, loopback redirect) against the API's native `/mcp` endpoint; the confidential client
-`juryvote` serves the password grant for CI and unattended scripts. Admin identity is Keycloak bearer
+Keycloak clients: one public client `juryvote` (PKCE S256) serves every caller — the browser admin UI
+(authorization code + PKCE, redirect URI = the UI's origin, e.g. `https://<host>/*` in production), agents
+against the API's native `/mcp` endpoint (PKCE, loopback redirect) and CI/unattended scripts (password
+grant; a public client needs no secret for it). Admin identity is Keycloak bearer
 tokens only; juror, voter and issuer devices keep app-issued session cookies (they have no accounts),
 encrypted with the Data Protection key ring — see the Technical section of docs/requirements.md.
 

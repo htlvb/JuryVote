@@ -44,7 +44,7 @@ itself:
         "type": "remote",
         "url": "http://localhost:5080/mcp",
         "oauth": {
-          "client_id": "juryvote-mcp",
+          "client_id": "juryvote",
           "callback_port": 19876,
           "scope": "openid profile email",
           "auth_server_metadata_url": "http://localhost:8080/realms/juryvote/.well-known/openid-configuration"
@@ -55,7 +55,7 @@ itself:
 }
 ```
 
-The realm's public client `juryvote-mcp` (`dev/keycloak/juryvote-realm.json`) accepts the loopback redirect
+The realm's public client `juryvote` (`dev/keycloak/juryvote-realm.json`) accepts the loopback redirect
 `http://127.0.0.1:19876/callback` with PKCE S256. Keycloak has no dynamic client registration, hence the
 pre-registered `client_id`. First sign-in: run `/mcps` in OpenCode, select the server, sign in as
 `organizer` — afterward OpenCode stores and refreshes the tokens (browser session per organizer).
@@ -74,8 +74,8 @@ npm install
 npm run smoke    # real MCP client over streamable HTTP: lists tools, creates/deletes a throwaway contest, checks error mapping
 ```
 
-The smoke test authenticates unattended via the password grant (confidential client `juryvote`, dev
-defaults); override with env vars: `JURYVOTE_API`, `JURYVOTE_KEYCLOAK`, `JURYVOTE_REALM`,
+The smoke test authenticates unattended via the password grant (public client `juryvote`, dev
+defaults — public clients need no secret, the grant just ignores whatever is sent); override with env vars: `JURYVOTE_API`, `JURYVOTE_KEYCLOAK`, `JURYVOTE_REALM`,
 `JURYVOTE_CLIENT_ID`, `JURYVOTE_CLIENT_SECRET` (default: read from
 `src/JuryVote.Api/appsettings.Development.json`), `JURYVOTE_USER` / `JURYVOTE_PASSWORD`, or
 `JURYVOTE_TOKEN` to use a token obtained elsewhere.

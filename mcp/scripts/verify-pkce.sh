@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Verifies the OAuth 2.1 authorization-code + PKCE flow against the dev realm's juryvote-mcp
+# Verifies the OAuth 2.1 authorization-code + PKCE flow against the dev realm's juryvote
 # client — the same flow OpenCode performs when signing in to the native /mcp endpoint.
 set -euo pipefail
 
 KC=${JURYVOTE_KEYCLOAK:-http://localhost:8080}
 REALM=juryvote
-CLIENT=juryvote-mcp
+CLIENT=juryvote
 REDIRECT="http://127.0.0.1:19876/callback"
 AUTH="$KC/realms/$REALM/protocol/openid-connect/auth"
 TOKEN="$KC/realms/$REALM/protocol/openid-connect/token"

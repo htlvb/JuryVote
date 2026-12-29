@@ -5,7 +5,7 @@
         "type": "remote",
         "url": "http://localhost:5080/mcp",
         "oauth": {
-          "client_id": "juryvote-mcp",
+          "client_id": "juryvote",
           "callback_port": 19876,
           "scope": "openid profile email",
           "auth_server_metadata_url": "http://localhost:8080/realms/juryvote/.well-known/openid-configuration"

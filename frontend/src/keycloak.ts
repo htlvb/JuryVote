@@ -1,7 +1,7 @@
 import Keycloak from 'keycloak-js'
 
 /**
- * Keycloak sign-in for the admin UI (authorization code + PKCE, public client `juryvote-web`).
+ * Keycloak sign-in for the admin UI (authorization code + PKCE, public client `juryvote`).
  *
  * Voter, juror and issuer devices never touch this: their sessions are app-issued cookies. Only the
  * admin area needs a Keycloak identity, and the router guard is what decides when to sign in — so
@@ -15,7 +15,7 @@ const url = import.meta.env.VITE_KEYCLOAK_URL ?? `${location.protocol}//${locati
 export const keycloak = new Keycloak({
   url,
   realm: 'juryvote',
-  clientId: 'juryvote-web',
+  clientId: 'juryvote',
 })
 
 /**

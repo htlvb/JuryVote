@@ -213,7 +213,7 @@ page and the issuing screen, 2 s).
   CSRF: a required `X-JuryVote` header on unsafe API requests (same-origin cookies add SameSite).
 - MCP: the API serves the admin tools natively at `POST /mcp` (JSON-RPC 2.0, MCP streamable HTTP,
   stateless) behind the same `Admin` policy; tool handlers call the services in process. Agents
-  authenticate with OAuth PKCE (public client `juryvote-mcp`; see `mcp/README.md`).
+  authenticate with OAuth PKCE (public client `juryvote`; see `mcp/README.md`).
 - API requests from the frontend time out after 15 s and then count as connection errors.
 - **Concurrency:** a vote is written by one statement that also checks the limits (one vote per voter and team by
   primary key; an option on at most its count of teams; the stage open and before its closing time), so parallel

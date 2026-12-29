@@ -14,57 +14,22 @@
   "clients": [
     {
       "clientId": "juryvote",
-      "name": "JuryVote",
+      "name": "JuryVote (browser UI, MCP agents, CI)",
       "enabled": true,
       "protocol": "openid-connect",
-      "publicClient": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "dev-secret-change-me",
+      "publicClient": true,
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": true,
       "redirectUris": [
-        "http://localhost:5173/signin-oidc",
-        "http://localhost:5080/signin-oidc",
-        "http://192.168.*"
-      ],
-      "webOrigins": ["+"],
-      "attributes": {
-        "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:5080/*##http://192.168.*"
-      }
-    },
-    {
-      "clientId": "juryvote-web",
-      "name": "JuryVote Web (browser admin UI)",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": true,
-      "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": false,
-      "redirectUris": [
         "http://localhost:5173/*",
-        "http://192.168.*"
-      ],
-      "webOrigins": ["+"],
-      "attributes": {
-        "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5173/*##http://192.168.*"
-      }
-    },
-    {
-      "clientId": "juryvote-mcp",
-      "name": "JuryVote MCP (agents, OAuth PKCE)",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": true,
-      "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": false,
-      "redirectUris": [
+        "http://192.168.*",
         "http://127.0.0.1:19876/callback",
         "http://localhost:19876/callback"
       ],
+      "webOrigins": ["+"],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://192.168.*##http://127.0.0.1:19876/callback##http://localhost:19876/callback"
       }
     }
   ],
