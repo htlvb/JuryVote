@@ -4,9 +4,13 @@ COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
 # Vite bakes VITE_* variables into the bundle at build time; the workflow passes the production
-# Keycloak URL in as a build arg (see .github/workflows/docker.yml).
+# Keycloak settings in as build args (see .github/workflows/docker.yml).
 ARG VITE_KEYCLOAK_URL
-ENV VITE_KEYCLOAK_URL=$VITE_KEYCLOAK_URL
+ARG VITE_KEYCLOAK_REALM
+ARG VITE_KEYCLOAK_CLIENT_ID
+ENV VITE_KEYCLOAK_URL=$VITE_KEYCLOAK_URL \
+    VITE_KEYCLOAK_REALM=$VITE_KEYCLOAK_REALM \
+    VITE_KEYCLOAK_CLIENT_ID=$VITE_KEYCLOAK_CLIENT_ID
 RUN npx vite build --outDir /out/wwwroot
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS backend

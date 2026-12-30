@@ -9,13 +9,20 @@ import Keycloak from 'keycloak-js'
  * stays quiet instead of forcing a login on every page load).
  */
 
-/** Where Keycloak lives: same host as the app, port 8080 in development. Override with VITE_KEYCLOAK_URL. */
+/**
+ * Where Keycloak lives and which realm/client to use. All three are Vite build-time variables
+ * (VITE_KEYCLOAK_URL, VITE_KEYCLOAK_REALM, VITE_KEYCLOAK_CLIENT_ID); the GitHub workflow sets
+ * them for the production image, and the defaults suit local development (Keycloak on :8080,
+ * realm and client `juryvote`, imported from dev/keycloak/juryvote-realm.json).
+ */
 const url = import.meta.env.VITE_KEYCLOAK_URL ?? `${location.protocol}//${location.hostname}:8080`
+const realm = import.meta.env.VITE_KEYCLOAK_REALM ?? 'juryvote'
+const clientId = import.meta.env.VITE_KEYCLOAK_CLIENT_ID ?? 'juryvote'
 
 export const keycloak = new Keycloak({
   url,
-  realm: 'juryvote',
-  clientId: 'juryvote',
+  realm,
+  clientId,
 })
 
 /**
