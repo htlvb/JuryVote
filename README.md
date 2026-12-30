@@ -29,7 +29,7 @@ cd frontend && npm install && npm run dev          # UI on http://localhost:5173
 In VS Code: run the task **Dev** (the default build task, Ctrl+Shift+B). It also starts Keycloak. There are also tasks for
 **Server**, **Client** and **Keycloak: up**. The server creates and upgrades the database on startup.
 
-- Admin: http://localhost:5173 (redirects to `/admin`). Sign in as `organizer` / `organizer` (has `juryvote-admin`) or as
+- Admin: http://localhost:5173 (redirects to `/admin`). Sign in as `organizer` / `organizer` (has `contest-organizer`) or as
   `guest` / `guest` (no access).
 - Jury device: "Jurymitglied verbinden" on a jury stage's page shows a QR code; scanning it opens the ballot (`/jury`).
 - Public voting: "Gerät verbinden" on the current public stage's page shows a QR code; the device that scans it shows
@@ -84,8 +84,8 @@ It is never active outside Development.
 |---|---|
 | `ConnectionStrings:JuryVote` | SQLite connection string, default `Data Source=juryvote.db`. Relative paths are resolved against the API folder; development uses `../../data/juryvote.db` (outside the project, so `dotnet watch` ignores it) |
 | `Keycloak:Authority` | Realm URL, e.g. `https://sso.example.com/realms/juryvote` |
-| `Keycloak:ClientId` / `Keycloak:ClientSecret` | Single public client `juryvote` (browser, agents, CI): the API reads its role list from `resource_access.<ClientId>`; `ClientSecret` must be non-empty but is unused for a public client — any placeholder |
-| `Keycloak:AdminRole` | Role required for the admin UI (realm or client role), default `juryvote-admin` |
+| `Keycloak:ClientId` | Single public client `juryvote` (browser, agents, CI): the API reads its role list from `resource_access.<ClientId>`. Public client — no secret involved |
+| `Keycloak:AdminRole` | Role required for the admin UI (realm or client role), default `contest-organizer` |
 | `Keycloak:RequireHttpsMetadata` | `true` except for local development |
 | `DataProtection:KeysPath` | Directory for the cookie encryption keys; set it so sessions survive restarts (Docker: `/data/keys`) |
 | `RateLimiting:RedeemRequestsPerMinute` | Public voting codes and join QR codes redeemed per client IP and minute, default 300. Visitors and jurors on the venue Wi-Fi may share one IP |
@@ -104,7 +104,7 @@ encrypted with the Data Protection key ring — see the Technical section of doc
 docker build -t juryvote .
 docker run -p 8080:8080 -v juryvote-data:/data \
   -e Keycloak__Authority=https://sso.example.com/realms/juryvote \
-  -e Keycloak__ClientSecret=... -e ForwardedHeaders__Enabled=true juryvote
+  -e ForwardedHeaders__Enabled=true juryvote
 ```
 
 Run it behind HTTPS. The camera, the `Secure` cookie flag and Keycloak all expect it. Back up the data

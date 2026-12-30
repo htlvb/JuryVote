@@ -26,7 +26,7 @@ batch response, `GET`/`DELETE` with `405`. Tool handlers call the same services 
 controllers — no HTTP loop, and the chaos middleware only touches `/api`, so `/mcp` results are
 deterministic even with chaos enabled.
 
-Auth is the API's `Admin` policy (Keycloak bearer token + role `juryvote-admin`), enforced per caller:
+Auth is the API's `Admin` policy (Keycloak bearer token + role `contest-organizer`), enforced per caller:
 unauthorized callers get 401/403 before any protocol handling. MCP is a transport, not a trust boundary —
 the tool definitions are public metadata; the API's policy is what authorizes every call.
 
@@ -76,6 +76,5 @@ npm run smoke    # real MCP client over streamable HTTP: lists tools, creates/de
 
 The smoke test authenticates unattended via the password grant (public client `juryvote`, dev
 defaults — public clients need no secret, the grant just ignores whatever is sent); override with env vars: `JURYVOTE_API`, `JURYVOTE_KEYCLOAK`, `JURYVOTE_REALM`,
-`JURYVOTE_CLIENT_ID`, `JURYVOTE_CLIENT_SECRET` (default: read from
-`src/JuryVote.Api/appsettings.Development.json`), `JURYVOTE_USER` / `JURYVOTE_PASSWORD`, or
+`JURYVOTE_CLIENT_ID`, `JURYVOTE_USER` / `JURYVOTE_PASSWORD`, or
 `JURYVOTE_TOKEN` to use a token obtained elsewhere.

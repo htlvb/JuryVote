@@ -26,7 +26,6 @@ open JuryVote.Api.Auth
 type KeycloakSettings =
     { Authority: string
       ClientId: string
-      ClientSecret: string
       AdminRole: string
       RequireHttpsMetadata: bool }
 
@@ -41,7 +40,6 @@ type KeycloakSettings =
 
         { Authority = required "Authority"
           ClientId = required "ClientId"
-          ClientSecret = required "ClientSecret"
           AdminRole = required "AdminRole"
           RequireHttpsMetadata = section.GetValue("RequireHttpsMetadata", true) }
 

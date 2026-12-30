@@ -44,7 +44,7 @@ onMounted(loadMe)
     <main class="content">
       <div v-if="forbidden" class="card">
         <h1>Kein Zugriff</h1>
-        <p>Diesem Konto fehlt die Rolle <code>juryvote-admin</code>.</p>
+        <p>Diesem Konto fehlt die Rolle <code>contest-organizer</code>.</p>
         <a href="#" @click.prevent="signOut">Abmelden</a>
       </div>
       <ErrorBar v-else-if="error" :message="`Die Anmeldung konnte nicht geprüft werden: ${error}`" :retry="loadMe" />

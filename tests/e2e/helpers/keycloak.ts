@@ -10,24 +10,13 @@
  *   exercising the app's actual keycloak-js sign-in (PKCE) the same way a human organizer does.
  */
 
-import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import type { Page } from '@playwright/test'
 import { UI } from './ui'
 
-const REPO = resolve(__dirname, '..', '..', '..')
 const KC = process.env.KEYCLOAK_BASE ?? 'http://localhost:8080'
 const REALM = 'juryvote'
 const CLIENT_ID = 'juryvote'
-const CLIENT_SECRET = readChaosConfig().Keycloak?.ClientSecret ?? 'dev-secret-change-me'
-
-function readChaosConfig(): { Keycloak?: { ClientSecret?: string } } {
-  try {
-    return JSON.parse(readFileSync(resolve(REPO, 'src/JuryVote.Api/appsettings.Development.json'), 'utf8'))
-  } catch {
-    return {}
-  }
-}
 
 /** Master-realm admin token (admin-cli client, admin/admin) for managing the `juryvote` client. */
 export async function masterAdminToken(): Promise<string> {
@@ -78,7 +67,6 @@ export async function directGrantToken(username = 'organizer', password = 'organ
     body: new URLSearchParams({
       grant_type: 'password',
       client_id: CLIENT_ID,
-      client_secret: CLIENT_SECRET,
       username,
       password,
     }),

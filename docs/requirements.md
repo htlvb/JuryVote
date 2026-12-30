@@ -144,7 +144,7 @@ Jury devices and the devices that issue public voting codes join the same way, w
 
 ## Admin UI
 
-- Sign-in through Keycloak (OIDC). Requires the role `juryvote-admin` (realm role or client role).
+- Sign-in through Keycloak (OIDC). Requires the role `contest-organizer` (realm role or client role).
 - Contests: list (open / archived), create (name only), rename, edit teams, duplicate, delete.
   The contest page lists the stages with their status.
 - Stage page, from the top:

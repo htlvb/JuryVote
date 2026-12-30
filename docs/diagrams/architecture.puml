@@ -41,7 +41,7 @@ package "JuryVote API (ASP.NET Core, :5080)" {
 
 database "SQLite\ndata/juryvote.db" as Db
 
-Admin --> Keycloak : OIDC sign-in\n(role juryvote-admin)
+Admin --> Keycloak : OIDC sign-in\n(role contest-organizer)
 Keycloak --> Admin : bearer token
 
 AdminCtl --> ContestSvc

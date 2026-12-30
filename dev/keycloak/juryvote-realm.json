@@ -8,7 +8,7 @@
   "defaultLocale": "de",
   "roles": {
     "realm": [
-      { "name": "juryvote-admin", "description": "May manage JuryVote contests" }
+      { "name": "contest-organizer", "description": "May manage JuryVote contests" }
     ]
   },
   "clients": [
@@ -42,7 +42,7 @@
       "emailVerified": true,
       "enabled": true,
       "credentials": [{ "type": "password", "value": "organizer", "temporary": false }],
-      "realmRoles": ["juryvote-admin", "default-roles-juryvote"]
+      "realmRoles": ["contest-organizer", "default-roles-juryvote"]
     },
     {
       "username": "guest",
