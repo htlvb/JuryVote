@@ -34,11 +34,14 @@ jobs:
       - name: Image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
+      # The production Keycloak; Vite bakes it into the frontend bundle at build time.
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: |
+            VITE_KEYCLOAK_URL=https://id.htlvb.at
           cache-from: type=gha
           cache-to: type=gha,mode=max
