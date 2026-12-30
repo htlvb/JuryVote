@@ -23,10 +23,15 @@ open JuryVote.Core
 open JuryVote.Data
 open JuryVote.Api.Auth
 
+/// The Keycloak role that grants admin access (realm role or client role on the app's client).
+/// Fixed by design: it is part of the app's contract with Keycloak, not a deployment knob —
+/// configuring it per environment is how it once got out of sync (a 403 "role missing" in prod).
+[<Literal>]
+let AdminRole = "contest-organizer"
+
 type KeycloakSettings =
     { Authority: string
       ClientId: string
-      AdminRole: string
       RequireHttpsMetadata: bool }
 
     static member Read(config: IConfiguration) =
@@ -40,7 +45,6 @@ type KeycloakSettings =
 
         { Authority = required "Authority"
           ClientId = required "ClientId"
-          AdminRole = required "AdminRole"
           RequireHttpsMetadata = section.GetValue("RequireHttpsMetadata", true) }
 
 /// Unsafe API requests must carry this header. Browsers don't send custom headers cross-site
@@ -153,7 +157,7 @@ let addAuth (services: IServiceCollection) (keycloak: KeycloakSettings) =
         .AddPolicy(
             Policies.Admin,
             fun p ->
-                p.AddAuthenticationSchemes(Schemes.Bearer).RequireAuthenticatedUser().RequireClaim(ClaimNames.Role, keycloak.AdminRole)
+                p.AddAuthenticationSchemes(Schemes.Bearer).RequireAuthenticatedUser().RequireClaim(ClaimNames.Role, AdminRole)
                 |> ignore
         )
         .AddPolicy(
@@ -162,7 +166,7 @@ let addAuth (services: IServiceCollection) (keycloak: KeycloakSettings) =
                 p
                     .AddAuthenticationSchemes(Schemes.Bearer, Schemes.Issuer)
                     .RequireAssertion(fun ctx ->
-                        ctx.User.HasClaim(ClaimNames.Role, keycloak.AdminRole)
+                        ctx.User.HasClaim(ClaimNames.Role, AdminRole)
                         || (tryIssuerStageId ctx.User).IsSome)
                 |> ignore
         )

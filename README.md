@@ -85,7 +85,6 @@ It is never active outside Development.
 | `ConnectionStrings:JuryVote` | SQLite connection string, default `Data Source=juryvote.db`. Relative paths are resolved against the API folder; development uses `../../data/juryvote.db` (outside the project, so `dotnet watch` ignores it) |
 | `Keycloak:Authority` | Realm URL, e.g. `https://sso.example.com/realms/juryvote` |
 | `Keycloak:ClientId` | Single public client `juryvote` (browser, agents, CI): the API reads its role list from `resource_access.<ClientId>`. Public client — no secret involved |
-| `Keycloak:AdminRole` | Role required for the admin UI (realm or client role), default `contest-organizer` |
 | `Keycloak:RequireHttpsMetadata` | `true` except for local development |
 | `DataProtection:KeysPath` | Directory for the cookie encryption keys; set it so sessions survive restarts (Docker: `/data/keys`) |
 | `RateLimiting:RedeemRequestsPerMinute` | Public voting codes and join QR codes redeemed per client IP and minute, default 300. Visitors and jurors on the venue Wi-Fi may share one IP |
