@@ -342,7 +342,12 @@ async function voterVote(page: Page, teamTitle: string, optionName: string): Pro
   const button = team.locator('button.option').filter({ hasText: optionName })
   await performUntil(
     page,
-    () => button.click(),
+    async () => {
+      // The app toggles: clicking a selected option removes the vote. A retry click would therefore undo
+      // the vote the first click just stored, so only click while the option is not selected.
+      if ((await button.getAttribute('aria-pressed')) === 'true') return
+      await button.click()
+    },
     async () => {
       await expect(button).toHaveAttribute('aria-pressed', 'true')
       const b = await deviceGet(page, '/api/public/ballot')
@@ -361,7 +366,11 @@ async function voterUnvote(page: Page, teamTitle: string, optionName: string): P
   const button = team.locator('button.option').filter({ hasText: optionName })
   await performUntil(
     page,
-    () => button.click(),
+    async () => {
+      // Same toggle as voterVote: only click while the option is selected, so a retry can't re-add the vote.
+      if ((await button.getAttribute('aria-pressed')) === 'false') return
+      await button.click()
+    },
     async () => {
       await expect(button).toHaveAttribute('aria-pressed', 'false')
       const b = await deviceGet(page, '/api/public/ballot')
